@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use engine::log::HandLog;
-use engine::state::Action;
+use engine::state::{Action, Street};
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
 use rand::SeedableRng;
@@ -66,9 +66,12 @@ impl Bayes {
         // and moving towards what's been seen as data comes in:
         //   (folded_to_bet + prior_fold_rate × prior_strength) / (faced_bet + prior_strength)
         // Unknown name: self.prior_fold_rate.
-        //
-        // Placeholder until written:
-        self.prior_fold_rate
+        let Some(stats) = self.opponents.get(name) else {
+            return self.prior_fold_rate; // never seen them: use the guess
+        };
+        let folds = stats.folded_to_bet as f64 + self.prior_fold_rate * self.prior_strength;
+        let bets = stats.faced_bet as f64 + self.prior_strength;
+        folds / bets
     }
 
     fn main_opponent<'a>(&self, view: &'a PlayerView) -> Option<&'a str> {
@@ -112,17 +115,68 @@ impl Bot for Bayes {
     }
 
     fn observe(&mut self, log: &HandLog) {
-        // Count what each opponent did this hand.
-        //
-        // For each seat in log.seats except your own (self.seat):
-        //   stats = self.opponents.entry(name.clone()).or_default()
-        //   stats.hands += 1
-        //   Look through log.actions for that seat:
-        //   - preflop Call or Raise → played_preflop (once per hand)
-        //   - preflop Raise         → raised_preflop (once per hand)
-        //   - after the flop, facing a bet: faced_bet += 1; if they Fold, folded_to_bet += 1
-        //
-        // Blinds are posted, not actions, so they don't count as playing a hand.
-        let _ = log;
+        // Count what each opponent did this hand. Blinds are posted, not actions, so
+        // they don't count as playing a hand.
+        for player in &log.seats {
+            if Some(player.seat) == self.seat {
+                continue; // skip yourself
+            }
+            let stats = self.opponents.entry(player.name.clone()).or_default();
+            stats.hands += 1;
+
+            // Did they call or raise preflop? Flags so each counts once per hand.
+            let mut played = false;
+            let mut raised = false;
+            for action in &log.actions {
+                if action.seat != player.seat || action.street != Street::Preflop {
+                    continue; // not this player's preflop action: skip it
+                }
+                match action.action {
+                    Action::Call => played = true,
+                    Action::Raise { .. } => {
+                        played = true;
+                        raised = true;
+                    }
+                    _ => {} // Fold or Check: nothing to count
+                }
+            }
+            if played {
+                stats.played_preflop += 1;
+            }
+            if raised {
+                stats.raised_preflop += 1;
+            }
+        }
+
+        // After the flop: count who faced a bet, and who folded to it.
+        let mut street = Street::Preflop; // which street we're on
+        let mut bet_seen = false; // has anyone bet on this street yet?
+
+        for action in &log.actions {
+            // New street: reset, nobody has bet yet.
+            if action.street != street {
+                street = action.street;
+                bet_seen = false;
+            }
+            // Preflop is counted in the loop above.
+            if action.street == Street::Preflop {
+                continue;
+            }
+            // An opponent (not you) acting into a bet.
+            if bet_seen && Some(action.seat) != self.seat {
+                let Some(player) = log.seats.iter().find(|p| p.seat == action.seat) else {
+                    continue;
+                };
+                let stats = self.opponents.entry(player.name.clone()).or_default();
+                stats.faced_bet += 1;
+                if matches!(action.action, Action::Fold) {
+                    stats.folded_to_bet += 1;
+                }
+            }
+            // A bet or raise: everyone acting after this faces a bet.
+            if matches!(action.action, Action::Raise { .. }) {
+                bet_seen = true;
+            }
+        }
     }
 }
