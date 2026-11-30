@@ -20,15 +20,34 @@ use rand::{Rng, SeedableRng};
 
 use crate::{kit, Bot};
 
-/// Hands to open when nobody has raised.
+/// Hands to open when nobody has raised (about 17% of deals).
 #[allow(dead_code)] // remove once preflop uses them
-const OPEN_RANGE: &[&str] = &[];
+#[rustfmt::skip]
+const OPEN_RANGE: &[&str] = &[
+    // every pair
+    "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    // suited aces
+    "AKs", "AQs", "AJs", "ATs", "A9s", "A8s", "A7s", "A6s", "A5s", "A4s", "A3s", "A2s",
+    // offsuit aces and kings
+    "AKo", "AQo", "AJo", "KQo",
+    // suited picture cards
+    "KQs", "KJs", "KTs", "QJs", "QTs", "JTs",
+    // suited connectors
+    "T9s", "98s", "87s", "76s",
+];
 /// Hands to call a raise with.
 #[allow(dead_code)]
-const CALL_RANGE: &[&str] = &[];
-/// Hands to re-raise (3-bet) with.
+#[rustfmt::skip]
+const CALL_RANGE: &[&str] = &[
+    "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    "AQs", "AQo", "AJs", "KQs", "KJs", "QJs", "JTs", "T9s", "98s",
+];
+/// Hands to re-raise (3-bet) with every time.
 #[allow(dead_code)]
-const THREE_BET_RANGE: &[&str] = &[];
+const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
+/// Bluff re-raises: re-raised half the time (mix), called otherwise.
+#[allow(dead_code)]
+const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s"];
 
 #[allow(dead_code)] // remove once the strategy uses every field
 pub struct GtoLite {
