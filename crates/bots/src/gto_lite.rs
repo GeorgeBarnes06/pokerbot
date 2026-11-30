@@ -5,13 +5,21 @@
 //!
 //! # Design
 //!
-//! Fill this in before writing the strategy:
-//!
-//! - **Idea:**
-//! - **Reads from `PlayerView`:**
-//! - **Remembers between hands (`observe`):**
-//! - **Parameters to tune:**
-//! - **Expected result:** (net chips / BB per 100 against `check_call`, and in the 8-bot table)
+//! - **Idea:** Plays from fixed charts with mixed choices. Preflop it opens `OPEN_RANGE`,
+//!   and facing one raise re-raises `THREE_BET_RANGE`, re-raises `THREE_BET_BLUFFS` half
+//!   the time (calling otherwise), calls `CALL_RANGE` and folds the rest; facing two or
+//!   more raises only `THREE_BET_RANGE` calls. Postflop it uses two bet sizes by strength:
+//!   strong hands bet big and sometimes raise, medium hands sometimes bet small and call
+//!   cheap bets, weak hands sometimes bluff small and fold to bets.
+//! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, current bet and
+//!   the raises made this street.
+//! - **Remembers between hands (`observe`):** nothing; every hand is played on its own.
+//! - **Parameters to tune:** the four hand lists, `open_size_bb` (2.5), the 3× re-raise,
+//!   `small_bet` (0.33), `big_bet` (0.75), `bluff_frequency` (0.3), and the mix rates
+//!   (0.5 bluff re-raise, 0.3 strong raise, 0.5 medium bet, 0.3 medium call limit).
+//! - **Expected result:** +189.1 BB/100 against `check_call` (5,000 heads-up hands). With
+//!   CFR-7, BAYES and NASH still check/call stubs, 2nd at the 8-bot table over 2,000 hands
+//!   (+857 BB/100), just behind MONTE.
 
 use engine::state::Action;
 use engine::view::PlayerView;
@@ -45,7 +53,6 @@ const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// Bluff re-raises: re-raised half the time (mix), called otherwise.
 const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s"];
 
-#[allow(dead_code)] // remove once the strategy uses every field
 pub struct GtoLite {
     rng: StdRng,          // seeded per seat by the runner; use it for all randomness
     open_size_bb: f64,    // preflop open size, in big blinds
@@ -66,7 +73,6 @@ impl GtoLite {
     }
 }
 
-#[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these and notes is used
 impl GtoLite {
     /// True with the given probability, using the bot's seeded rng. For mixed
     /// choices: `if self.mix(0.3) { bluff }`.
@@ -120,15 +126,56 @@ impl GtoLite {
     }
 
     fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // Two sizes, picked by hand type:
-        //
-        // 1. Rate the hand with kit::made_hand(view).
-        // 2. Very strong: bet big_bet. Medium: bet small_bet or check.
-        // 3. Weak: bet small_bet when self.mix(self.bluff_frequency), else check or fold.
-        // 4. Facing a bet: call if kit::pot_odds(view) is low enough for the hand.
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // Two bet sizes, picked by hand strength, with mixed (random) choices.
+        let nobody_bet = view.to_call == 0;
+
+        let action = match kit::strength(view) {
+            kit::Strength::Strong => {
+                // Strong: bet big for value; facing a bet, raise 30% of the time, else call.
+                if nobody_bet {
+                    kit::raise_pot_fraction(view, self.big_bet)
+                } else {
+                    if self.mix(0.3) {
+                        kit::raise_pot_fraction(view, self.big_bet)
+                    } else {
+                        kit::check_or_call(view)
+                    }
+                }
+            }
+            kit::Strength::Medium => {
+                // Medium: bet small half the time, else check; call only cheap bets.
+                if nobody_bet {
+                    if self.mix(0.5) {
+                        kit::raise_pot_fraction(view, self.small_bet)
+                    } else {
+                        kit::check_or_call(view)
+                    }
+                } else {
+                    let pot_odds = kit::pot_odds(view);
+                    if pot_odds <= 0.3 {
+                        kit::check_or_call(view)
+                    } else {
+                        kit::check_or_fold(view)
+                    }
+                }
+            }
+            kit::Strength::Weak => {
+                // Weak: bluff small bluff_frequency of the time, else check; fold to a bet.
+                if nobody_bet {
+                    if self.mix(self.bluff_frequency) {
+                        kit::raise_pot_fraction(view, self.small_bet)
+                    } else {
+                        kit::check_or_fold(view)
+                    }
+                } else {
+                    kit::check_or_fold(view)
+                }
+            }
+        };
+
+        let did = kit::describe(action);
+        notes.push(format!("postflop: {did}"));
+        action
     }
 }
 
