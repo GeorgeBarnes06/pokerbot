@@ -21,7 +21,6 @@ use rand::{Rng, SeedableRng};
 use crate::{kit, Bot};
 
 /// Hands to open when nobody has raised (about 17% of deals).
-#[allow(dead_code)] // remove once preflop uses them
 #[rustfmt::skip]
 const OPEN_RANGE: &[&str] = &[
     // every pair
@@ -35,18 +34,15 @@ const OPEN_RANGE: &[&str] = &[
     // suited connectors
     "T9s", "98s", "87s", "76s",
 ];
-/// Hands to call a raise with.
-#[allow(dead_code)]
+/// Hands to call a single raise with.
 #[rustfmt::skip]
 const CALL_RANGE: &[&str] = &[
     "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
     "AQs", "AQo", "AJs", "KQs", "KJs", "QJs", "JTs", "T9s", "98s",
 ];
-/// Hands to re-raise (3-bet) with every time.
-#[allow(dead_code)]
+/// Hands to re-raise (3-bet) with every time; also the only hands that call a re-raise.
 const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// Bluff re-raises: re-raised half the time (mix), called otherwise.
-#[allow(dead_code)]
 const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s"];
 
 #[allow(dead_code)] // remove once the strategy uses every field
@@ -79,15 +75,48 @@ impl GtoLite {
     }
 
     fn preflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // Chart-based: look the hand up in the three lists.
-        //
-        // 1. hand = kit::preflop_key(view.hole_cards), raises = kit::raises_this_street(view)
-        // 2. Nobody raised: OPEN_RANGE → raise to open_size_bb big blinds; else check or fold.
-        // 3. Facing a raise: THREE_BET_RANGE → re-raise; CALL_RANGE → call; else fold.
-        // 4. Mix the edges: for hands on the border of a list, use self.mix(0.5).
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // Chart-based: look the hand up in the lists. The more raises so far, the
+        // stronger the hand must be to keep playing.
+        let hand_name = kit::preflop_key(view.hole_cards); // e.g. "AKs"
+        let hand = hand_name.as_str(); // &str, to compare with the lists
+        let raises = kit::raises_this_street(view); // 0 = nobody has raised yet
+
+        let open_to = (self.open_size_bb * view.blinds.big as f64) as u64; // 2.5 × 100 = 250
+        let reraise_to = (3.0 * view.current_bet as f64) as u64; // 3 × the raise faced
+
+        let action = if raises == 0 {
+            // Nobody has raised: open the chart's hands, check or fold the rest.
+            if OPEN_RANGE.contains(&hand) {
+                kit::raise_to(view, open_to)
+            } else {
+                kit::check_or_fold(view)
+            }
+        } else if raises == 1 {
+            // One raise: re-raise the best hands, sometimes bluff, call the middle, fold the rest.
+            if THREE_BET_RANGE.contains(&hand) {
+                kit::raise_to(view, reraise_to)
+            } else if THREE_BET_BLUFFS.contains(&hand) {
+                // Mixed: re-raise half the time so a re-raise isn't always a big hand.
+                if self.mix(0.5) {
+                    kit::raise_to(view, reraise_to)
+                } else {
+                    kit::check_or_call(view)
+                }
+            } else if CALL_RANGE.contains(&hand) {
+                kit::check_or_call(view)
+            } else {
+                kit::check_or_fold(view)
+            }
+        } else if THREE_BET_RANGE.contains(&hand) {
+            // Two or more raises: only the best hands call.
+            kit::check_or_call(view)
+        } else {
+            kit::check_or_fold(view)
+        };
+
+        let did = kit::describe(action);
+        notes.push(format!("{hand_name}, {raises} raises: {did}"));
+        action
     }
 
     fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
