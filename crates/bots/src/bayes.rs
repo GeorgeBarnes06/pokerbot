@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use engine::log::HandLog;
-use engine::state::{Action, Street};
+use engine::state::{Action, PlayerStatus, Street};
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
 use rand::SeedableRng;
@@ -24,7 +24,7 @@ use rand::SeedableRng;
 use crate::{kit, Bot};
 
 /// What BAYES has seen one opponent do, counted in `observe`.
-#[allow(dead_code)] // remove once observe fills these in
+#[allow(dead_code)] // remove once the strategy reads every field
 #[derive(Clone, Debug, Default)]
 struct OpponentStats {
     hands: u32,          // hands this opponent was dealt in
@@ -61,11 +61,12 @@ impl Bayes {
 
 #[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these and notes is used
 impl Bayes {
+    /// Belief about how often `name` folds to a bet after the flop.
+    ///
+    /// Starts at the prior (`prior_fold_rate`, worth `prior_strength` pretend bets) and
+    /// moves towards what's actually been seen as data comes in:
+    /// `(folded_to_bet + prior_fold_rate × prior_strength) / (faced_bet + prior_strength)`.
     fn fold_rate(&self, name: &str) -> f64 {
-        // Belief about how often this opponent folds to a bet, starting from the prior
-        // and moving towards what's been seen as data comes in:
-        //   (folded_to_bet + prior_fold_rate × prior_strength) / (faced_bet + prior_strength)
-        // Unknown name: self.prior_fold_rate.
         let Some(stats) = self.opponents.get(name) else {
             return self.prior_fold_rate; // never seen them: use the guess
         };
@@ -74,13 +75,35 @@ impl Bayes {
         folds / bets
     }
 
+    /// The opponent to adjust to: the last opponent to bet or raise this hand, or
+    /// otherwise the only opponent still in it. `None` when there's no clear one.
     fn main_opponent<'a>(&self, view: &'a PlayerView) -> Option<&'a str> {
-        // The opponent to adjust to: the last player to bet or raise this hand
-        // (view.history), or the only other player left in the pot. Return their name
-        // from view.seats.
-        //
-        // Placeholder until written:
-        None
+        // Opponents still in the hand (not folded or busted).
+        let still_in = |seat: usize| {
+            view.seats.iter().find(|s| {
+                s.seat == seat
+                    && s.seat != view.seat
+                    && matches!(s.status, PlayerStatus::Active | PlayerStatus::AllIn)
+            })
+        };
+
+        // 1. The latest bet or raise by an opponent who's still in.
+        let last_raiser = view
+            .history
+            .iter()
+            .rev() // newest first
+            .filter(|a| matches!(a.action, Action::Raise { .. }))
+            .find_map(|a| still_in(a.seat));
+        if let Some(opponent) = last_raiser {
+            return Some(opponent.name.as_str());
+        }
+
+        // 2. Nobody has raised: the only opponent left, if there's just one.
+        let mut left = view.seats.iter().filter_map(|s| still_in(s.seat));
+        match (left.next(), left.next()) {
+            (Some(only), None) => Some(only.name.as_str()),
+            _ => None, // 3. several opponents and no raiser: no clear one
+        }
     }
 
     fn preflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
@@ -115,8 +138,11 @@ impl Bot for Bayes {
     }
 
     fn observe(&mut self, log: &HandLog) {
-        // Count what each opponent did this hand. Blinds are posted, not actions, so
-        // they don't count as playing a hand.
+        // Update every opponent's counts from this hand. Two passes over the actions:
+        // preflop (per player), then after the flop (in order, tracking bets).
+
+        // Preflop: dealt in, played (called or raised), raised. Blinds are posted, not
+        // actions, so they don't count as playing a hand.
         for player in &log.seats {
             if Some(player.seat) == self.seat {
                 continue; // skip yourself
