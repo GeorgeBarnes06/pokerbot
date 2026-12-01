@@ -16,7 +16,7 @@
 use engine::state::Action;
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
-use rand::SeedableRng;
+use rand::{Rng, SeedableRng};
 
 use crate::{kit, Bot};
 
@@ -46,7 +46,6 @@ const CALL_PUSH_RANGE: &[&str] = &[
 // Normal charts (deeper stacks).
 
 /// Hands to open when nobody has raised (about 17% of deals).
-#[allow(dead_code)] // remove once preflop uses them
 #[rustfmt::skip]
 const OPEN_RANGE: &[&str] = &[
     "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
@@ -56,26 +55,25 @@ const OPEN_RANGE: &[&str] = &[
     "T9s", "98s", "87s", "76s",
 ];
 /// Hands to call a single raise with.
-#[allow(dead_code)]
 #[rustfmt::skip]
 const CALL_RANGE: &[&str] = &[
     "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
     "AQs", "AQo", "AJs", "KQs", "KJs", "QJs", "JTs", "T9s", "98s",
 ];
 /// Hands to re-raise for value; also the only hands that continue against a re-raise.
-#[allow(dead_code)]
 const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// Bluff re-raises, so a re-raise isn't always a big hand: re-raised with
 /// `three_bet_bluff_rate`, called otherwise.
-#[allow(dead_code)]
 const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s", "A3s"];
 
 #[allow(dead_code)] // remove once the strategy uses every field
 pub struct Nash {
-    rng: StdRng,             // seeded per seat by the runner; use it for all randomness
-    push_fold_below_bb: f64, // at or below this many big blinds, play push/fold only
-    open_size_bb: f64,       // normal preflop open size, in big blinds
-    bet_fraction: f64,       // postflop bet size, as a fraction of the pot
+    rng: StdRng,               // seeded per seat by the runner; use it for all randomness
+    push_fold_below_bb: f64,   // at or below this many big blinds, play push/fold only
+    open_size_bb: f64,         // normal preflop open size, in big blinds
+    reraise_multiple: f64,     // re-raise size, as a multiple of the raise faced
+    three_bet_bluff_rate: f64, // how often THREE_BET_BLUFFS re-raise rather than call
+    bet_fraction: f64,         // postflop bet size, as a fraction of the pot
 }
 
 impl Nash {
@@ -84,6 +82,8 @@ impl Nash {
             rng: StdRng::seed_from_u64(seed),
             push_fold_below_bb: 15.0,
             open_size_bb: 2.5,
+            reraise_multiple: 3.0,
+            three_bet_bluff_rate: 0.5,
             bet_fraction: 0.5,
         }
     }
@@ -91,14 +91,52 @@ impl Nash {
 
 #[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these and notes is used
 impl Nash {
+    /// Preflop: push/fold when short, otherwise the normal charts.
     fn preflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // 1. Short stack (kit::stack_in_big_blinds(view) <= self.push_fold_below_bb):
-        //    return self.push_or_fold(view, notes).
-        // 2. Otherwise play balanced ranges: open, call or 3-bet by hand list, and use
-        //    self.rng so the same hand isn't always played the same way.
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // Short stack: only all-in or fold.
+        if kit::stack_in_big_blinds(view) <= self.push_fold_below_bb {
+            return self.push_or_fold(view, notes);
+        }
+
+        let hand_name = kit::preflop_key(view.hole_cards); // e.g. "AKs"
+        let hand = hand_name.as_str();
+        let raises = kit::raises_this_street(view); // 0 = nobody has raised yet
+        let open_to = (self.open_size_bb * view.blinds.big as f64) as u64; // 2.5 × 100 = 250
+        let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64; // 3 × the raise
+
+        let (label, action) = if raises == 0 {
+            // Nobody has raised: open the chart's hands, check or fold the rest.
+            if OPEN_RANGE.contains(&hand) {
+                ("open", kit::raise_to(view, open_to))
+            } else {
+                ("not in range", kit::check_or_fold(view))
+            }
+        } else if raises == 1 {
+            // One raise: re-raise for value, mix in bluff re-raises, call the middle.
+            if THREE_BET_RANGE.contains(&hand) {
+                ("3-bet", kit::raise_to(view, reraise_to))
+            } else if THREE_BET_BLUFFS.contains(&hand) {
+                // Mixed, so a re-raise isn't always a big hand.
+                if self.rng.gen_bool(self.three_bet_bluff_rate) {
+                    ("3-bet bluff", kit::raise_to(view, reraise_to))
+                } else {
+                    ("bluff hand, call", kit::check_or_call(view))
+                }
+            } else if CALL_RANGE.contains(&hand) {
+                ("call", kit::check_or_call(view))
+            } else {
+                ("fold", kit::check_or_fold(view))
+            }
+        } else if THREE_BET_RANGE.contains(&hand) {
+            // Two or more raises: only the best hands continue.
+            ("call re-raise", kit::check_or_call(view))
+        } else {
+            ("fold to re-raise", kit::check_or_fold(view))
+        };
+
+        let did = kit::describe(action);
+        notes.push(format!("{hand_name}, {raises} raises: {label}, {did}"));
+        action
     }
 
     /// Short-stack play: all-in or fold, nothing in between.
