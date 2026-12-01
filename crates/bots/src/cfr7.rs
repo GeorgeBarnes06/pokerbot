@@ -55,17 +55,30 @@ impl Cfr7 {
         0.5
     }
 
+    /// Expected chips won by each choice, as `[fold, call or check, bet or raise]`,
+    /// counted from now (chips already in the pot are gone either way).
     fn action_values(&self, view: &PlayerView, equity: f64) -> [f64; 3] {
-        // Expected chips won by each choice: [fold, call or check, bet or raise].
-        //
-        // - Fold: 0 (you lose nothing more).
-        // - Call: equity × (pot + to_call) − to_call.
-        // - Bet: assumed_fold × pot
-        //        + (1 − assumed_fold) × (equity × (pot + 2 × bet) − bet),
-        //   with bet = bet_fraction × pot.
-        //
-        // Placeholder until written:
-        [0.0, 0.0, 0.0]
+        let pot = view.pot as f64;
+        let to_call = view.to_call as f64;
+
+        // Fold: nothing more won or lost.
+        let fold = 0.0;
+
+        // Call (or check when to_call is 0): your share of the bigger pot, minus the call.
+        let call = equity * (pot + to_call) - to_call;
+
+        // Bet (or raise) bet_fraction of the pot on top of any call: they fold
+        // assumed_fold of the time (you win the pot), otherwise they call and you win
+        // your share of a pot grown by the call and two bets. With nothing to call this
+        // is MONTE's bet value.
+        let bet = self.bet_fraction * pot;
+        let cost = to_call + bet;
+        let if_they_fold = self.assumed_fold * pot;
+        let if_they_call =
+            (1.0 - self.assumed_fold) * (equity * (pot + to_call + 2.0 * bet) - cost);
+        let raise = if_they_fold + if_they_call;
+
+        [fold, call, raise]
     }
 
     fn choose_mixed(&mut self, values: [f64; 3]) -> usize {
