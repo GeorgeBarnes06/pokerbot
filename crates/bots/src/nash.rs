@@ -20,12 +20,57 @@ use rand::SeedableRng;
 
 use crate::{kit, Bot};
 
-/// Hands to go all-in with when short-stacked. Fill in, e.g. from a push/fold chart.
+// Short-stack charts (stack at or below `push_fold_below_bb`).
+
+/// Hands to go all-in with when short and nobody is all-in yet (about 30% of deals).
 #[allow(dead_code)] // remove once push_or_fold uses it
-const PUSH_RANGE: &[&str] = &[];
-/// Hands to call someone else's all-in with when short-stacked.
+#[rustfmt::skip]
+const PUSH_RANGE: &[&str] = &[
+    // every pair
+    "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    // every suited ace, offsuit aces A7 and up
+    "AKs", "AQs", "AJs", "ATs", "A9s", "A8s", "A7s", "A6s", "A5s", "A4s", "A3s", "A2s",
+    "AKo", "AQo", "AJo", "ATo", "A9o", "A8o", "A7o",
+    // big kings and queens
+    "KQs", "KJs", "KTs", "KQo", "KJo", "QJs", "QTs", "QJo",
+    // suited connectors
+    "JTs", "T9s",
+];
+/// Hands to call someone else's all-in with when short: tighter than pushing, because
+/// a call has to beat a real hand rather than win the blinds.
 #[allow(dead_code)]
-const CALL_PUSH_RANGE: &[&str] = &[];
+#[rustfmt::skip]
+const CALL_PUSH_RANGE: &[&str] = &[
+    "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77",
+    "AKs", "AQs", "AJs", "ATs", "AKo", "AQo", "AJo", "KQs",
+];
+
+// Normal charts (deeper stacks).
+
+/// Hands to open when nobody has raised (about 17% of deals).
+#[allow(dead_code)] // remove once preflop uses them
+#[rustfmt::skip]
+const OPEN_RANGE: &[&str] = &[
+    "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    "AKs", "AQs", "AJs", "ATs", "A9s", "A8s", "A7s", "A6s", "A5s", "A4s", "A3s", "A2s",
+    "AKo", "AQo", "AJo", "KQo",
+    "KQs", "KJs", "KTs", "QJs", "QTs", "JTs",
+    "T9s", "98s", "87s", "76s",
+];
+/// Hands to call a single raise with.
+#[allow(dead_code)]
+#[rustfmt::skip]
+const CALL_RANGE: &[&str] = &[
+    "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    "AQs", "AQo", "AJs", "KQs", "KJs", "QJs", "JTs", "T9s", "98s",
+];
+/// Hands to re-raise for value; also the only hands that continue against a re-raise.
+#[allow(dead_code)]
+const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
+/// Bluff re-raises, so a re-raise isn't always a big hand: re-raised with
+/// `three_bet_bluff_rate`, called otherwise.
+#[allow(dead_code)]
+const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s", "A3s"];
 
 #[allow(dead_code)] // remove once the strategy uses every field
 pub struct Nash {
