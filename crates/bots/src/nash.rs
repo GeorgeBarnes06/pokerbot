@@ -23,7 +23,6 @@ use crate::{kit, Bot};
 // Short-stack charts (stack at or below `push_fold_below_bb`).
 
 /// Hands to go all-in with when short and nobody is all-in yet (about 30% of deals).
-#[allow(dead_code)] // remove once push_or_fold uses it
 #[rustfmt::skip]
 const PUSH_RANGE: &[&str] = &[
     // every pair
@@ -38,7 +37,6 @@ const PUSH_RANGE: &[&str] = &[
 ];
 /// Hands to call someone else's all-in with when short: tighter than pushing, because
 /// a call has to beat a real hand rather than win the blinds.
-#[allow(dead_code)]
 #[rustfmt::skip]
 const CALL_PUSH_RANGE: &[&str] = &[
     "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77",
@@ -103,16 +101,30 @@ impl Nash {
         kit::check_or_call(view)
     }
 
+    /// Short-stack play: all-in or fold, nothing in between.
     fn push_or_fold(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // 1. hand = kit::preflop_key(view.hole_cards)
-        // 2. Nobody all-in yet and hand in PUSH_RANGE: kit::all_in(view).
-        // 3. Facing an all-in and hand in CALL_PUSH_RANGE: kit::check_or_call(view).
-        // 4. Otherwise kit::check_or_fold(view).
-        //
-        // Real push/fold charts depend on seat and stack size; one list is a start.
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // Real push/fold charts depend on seat and stack size; one list each is a start.
+        let hand_name = kit::preflop_key(view.hole_cards); // e.g. "AKs"
+        let hand = hand_name.as_str();
+        let raises = kit::raises_this_street(view); // 0 = nobody has raised yet
+        let stack_bb = kit::stack_in_big_blinds(view);
+
+        let (label, action) = if raises == 0 && PUSH_RANGE.contains(&hand) {
+            // First in: push the wide range, often just winning the blinds.
+            ("push", kit::all_in(view))
+        } else if raises > 0 && CALL_PUSH_RANGE.contains(&hand) {
+            // Someone raised or pushed: go all-in over them, or call if that's all
+            // that's left (kit::all_in calls when a raise isn't possible).
+            ("call or re-push", kit::all_in(view))
+        } else {
+            ("fold", kit::check_or_fold(view))
+        };
+
+        let did = kit::describe(action);
+        notes.push(format!(
+            "short {stack_bb:.1} BB, {hand_name}, {raises} raises: {label}, {did}"
+        ));
+        action
     }
 
     fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
