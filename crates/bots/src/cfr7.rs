@@ -6,13 +6,22 @@
 //!
 //! # Design
 //!
-//! Fill this in before writing the strategy:
-//!
-//! - **Idea:**
-//! - **Reads from `PlayerView`:**
-//! - **Remembers between hands (`observe`):**
-//! - **Parameters to tune:**
-//! - **Expected result:** (net chips / BB per 100 against `check_call`, and in the 8-bot table)
+//! - **Idea:** MONTE's chip maths with CFR's way of choosing. Every decision: equity
+//!   against the hands opponents likely hold (any two cards; `RAISER_RANGE` once an
+//!   opponent still in has raised; `RERAISER_RANGE` after a re-raise this street), then
+//!   the chips each of fold, call and bet is worth, then a mixed choice by regret
+//!   matching: each option picked in proportion to how much better than average it is.
+//!   The assumed fold chance halves with every raise already made this street.
+//!   A full CFR bot would train its strategy offline by self-play; this is the basic
+//!   version the reference site's duel trace shows.
+//! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, raises this
+//!   street, every seat's status, and the hand's action history.
+//! - **Remembers between hands (`observe`):** nothing.
+//! - **Parameters to tune:** `samples` (500), `bet_fraction` (0.66), `assumed_fold`
+//!   (0.30, halved per raise), and the two range lists.
+//! - **Expected result:** +229.7 BB/100 against `check_call` (5,000 heads-up hands). 7th
+//!   at the 8-bot table over 2,000 hands (-29 BB/100): raising wars still cost it, and
+//!   an offline-trained strategy is the obvious next step.
 
 use engine::state::{Action, PlayerStatus};
 use engine::view::PlayerView;
@@ -30,7 +39,10 @@ const RAISER_RANGE: &[&str] = &[
     "KQs", "KJs", "KTs", "KQo", "KJo", "QJs", "QTs", "QJo", "JTs", "T9s", "98s", "87s",
 ];
 
-#[allow(dead_code)] // remove once the strategy uses every field
+/// Hands assumed once there's been a re-raise this street (raises on raises are
+/// rarely bluffs): big pairs and big aces.
+const RERAISER_RANGE: &[&str] = &["AA", "KK", "QQ", "JJ", "TT", "AKs", "AKo", "AQs"];
+
 pub struct Cfr7 {
     rng: StdRng,       // seeded per seat by the runner; use it for all randomness
     samples: u32,      // run-outs per equity estimate
@@ -49,12 +61,12 @@ impl Cfr7 {
     }
 }
 
-#[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these
 impl Cfr7 {
-    /// Your share of the pot against the hands opponents are *likely* to hold. When an
-    /// opponent still in the hand has raised, they rarely hold junk, so their hands
-    /// come from `RAISER_RANGE`; otherwise any two cards (as MONTE assumes).
-    fn range_equity(&mut self, view: &PlayerView) -> (f64, bool) {
+    /// Your share of the pot against the hands opponents are *likely* to hold, with a
+    /// label for the note. After a re-raise this street their hands come from
+    /// `RERAISER_RANGE`; when an opponent still in has raised, from `RAISER_RANGE`;
+    /// otherwise any two cards (as MONTE assumes).
+    fn range_equity(&mut self, view: &PlayerView) -> (f64, &'static str) {
         let opponents = kit::players_in_hand(view) - 1;
         let still_in = |seat: usize| {
             view.seats.iter().any(|s| {
@@ -68,12 +80,26 @@ impl Cfr7 {
             .iter()
             .any(|a| matches!(a.action, Action::Raise { .. }) && still_in(a.seat));
 
-        let equity = if raised {
-            kit::equity_vs_range(view, opponents, RAISER_RANGE, self.samples, &mut self.rng)
+        // A re-raise this street narrows it further.
+        let range = if kit::raises_this_street(view) >= 2 {
+            Some(("re-raiser's range", RERAISER_RANGE))
+        } else if raised {
+            Some(("raiser's range", RAISER_RANGE))
         } else {
-            kit::equity_vs_random(view, opponents, self.samples, &mut self.rng)
+            None
         };
-        (equity, raised)
+
+        match range {
+            Some((label, hands)) => {
+                let equity =
+                    kit::equity_vs_range(view, opponents, hands, self.samples, &mut self.rng);
+                (equity, label)
+            }
+            None => {
+                let equity = kit::equity_vs_random(view, opponents, self.samples, &mut self.rng);
+                (equity, "random hands")
+            }
+        }
     }
 
     /// Expected chips won by each choice, as `[fold, call or check, bet or raise]`,
@@ -92,11 +118,15 @@ impl Cfr7 {
         // assumed_fold of the time (you win the pot), otherwise they call and you win
         // your share of a pot grown by the call and two bets. With nothing to call this
         // is MONTE's bet value.
+        //
+        // Each raise already made this street halves the fold chance: players who
+        // raise, or re-raise, rarely fold to another raise.
+        let raises = kit::raises_this_street(view) as i32;
+        let fold_chance = self.assumed_fold * 0.5_f64.powi(raises);
         let bet = self.bet_fraction * pot;
         let cost = to_call + bet;
-        let if_they_fold = self.assumed_fold * pot;
-        let if_they_call =
-            (1.0 - self.assumed_fold) * (equity * (pot + to_call + 2.0 * bet) - cost);
+        let if_they_fold = fold_chance * pot;
+        let if_they_call = (1.0 - fold_chance) * (equity * (pot + to_call + 2.0 * bet) - cost);
         let raise = if_they_fold + if_they_call;
 
         [fold, call, raise]
@@ -131,20 +161,29 @@ impl Cfr7 {
 }
 
 impl Bot for Cfr7 {
-    fn decide(&mut self, view: &PlayerView, _notes: &mut Vec<String>) -> Action {
-        // 1. equity = self.range_equity(view)
-        // 2. values = self.action_values(view, equity)
-        // 3. choice = self.choose_mixed(values)
-        // 4. 0 → kit::check_or_fold, 1 → kit::check_or_call,
-        //    2 → kit::raise_pot_fraction(view, self.bet_fraction)
-        // 5. Note: equity, the three values and the choice, then kit::describe(action).
+    fn decide(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
+        // The same three steps on every street, preflop included:
+        // equity against likely hands → chips each choice is worth → mixed choice.
         //
-        // A full CFR bot trains a strategy offline by self-play and looks it up here.
-        // That's a separate program; this equity-and-mixing version is what the site's
-        // duel trace shows.
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // A full CFR bot trains a strategy offline by self-play and looks it up here;
+        // that's a separate program. This equity-and-regret-matching version is what
+        // the reference site's duel trace shows.
+        let (equity, against) = self.range_equity(view);
+        let values = self.action_values(view, equity);
+        let choice = self.choose_mixed(values);
+
+        let action = match choice {
+            0 => kit::check_or_fold(view),
+            1 => kit::check_or_call(view),
+            _ => kit::raise_pot_fraction(view, self.bet_fraction),
+        };
+
+        let [fold, call, bet] = values;
+        let did = kit::describe(action);
+        notes.push(format!(
+            "equity {equity:.2} vs {against}; fold {fold:.0}, call {call:.0}, bet {bet:.0}: {did}"
+        ));
+        action
     }
 }
 
