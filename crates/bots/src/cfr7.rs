@@ -17,7 +17,7 @@
 use engine::state::Action;
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
-use rand::SeedableRng;
+use rand::{Rng, SeedableRng};
 
 use crate::{kit, Bot};
 
@@ -81,18 +81,31 @@ impl Cfr7 {
         [fold, call, raise]
     }
 
+    /// Mixed play, the CFR idea ("regret matching"): rather than always taking the best
+    /// choice, pick each with probability in proportion to how much better it is than
+    /// the average. Returns 0 (fold), 1 (call or check) or 2 (bet or raise).
     fn choose_mixed(&mut self, values: [f64; 3]) -> usize {
-        // Mixed play, the CFR idea: don't always take the best choice; pick each with
-        // probability in proportion to how much better it is than the average
-        // ("regret matching").
-        //
-        // 1. average = mean of the three values.
-        // 2. weight of each = max(value − average, 0).
-        // 3. All weights 0: return the best one. Otherwise pick at random by weight
-        //    with self.rng (rand::Rng's gen_range(0.0..total)).
-        //
-        // Placeholder until written:
-        1
+        let average = values.iter().sum::<f64>() / 3.0;
+        // How much better than average each choice is; worse than average counts as 0.
+        let weights = values.map(|v| (v - average).max(0.0));
+        let total: f64 = weights.iter().sum();
+
+        // All three equal: nothing to mix, so take any (the highest index).
+        if total <= 0.0 {
+            return (0..3)
+                .max_by(|&a, &b| values[a].total_cmp(&values[b]))
+                .unwrap_or(1);
+        }
+
+        // Spin a wheel where each choice's slice is its weight.
+        let mut spin = self.rng.gen_range(0.0..total);
+        for (choice, weight) in weights.iter().enumerate() {
+            if spin < *weight {
+                return choice;
+            }
+            spin -= weight;
+        }
+        2 // only reached through rounding: the last choice
     }
 }
 
@@ -111,5 +124,27 @@ impl Bot for Cfr7 {
         //
         // Placeholder until written:
         kit::check_or_call(view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choose_mixed_follows_how_much_better_each_choice_is() {
+        let mut bot = Cfr7::new(1);
+
+        // Bet far ahead: average 46.7, only bet is above it, so always bet.
+        assert!((0..100).all(|_| bot.choose_mixed([0.0, 40.0, 100.0]) == 2));
+
+        // Call and bet close: weights 26.7 and 36.7, so about 42% call, 58% bet.
+        let bets = (0..10_000)
+            .filter(|_| bot.choose_mixed([0.0, 90.0, 100.0]) == 2)
+            .count();
+        assert!((5_400..6_200).contains(&bets), "bets: {bets}");
+
+        // Never picks a choice worse than average.
+        assert!((0..100).all(|_| bot.choose_mixed([0.0, 90.0, 100.0]) != 0));
     }
 }
