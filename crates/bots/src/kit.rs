@@ -140,12 +140,7 @@ pub fn equity_vs_random(
     samples: u32,
     rng: &mut StdRng,
 ) -> f64 {
-    let known: Vec<Card> = view.hole_cards.iter().chain(&view.board).copied().collect();
-    let mut deck: Vec<Card> = Deck::new()
-        .cards
-        .into_iter()
-        .filter(|c| !known.contains(c))
-        .collect();
+    let mut deck = unseen_cards(view);
     let board_needed = 5 - view.board.len();
     let mut won = 0.0;
 
@@ -153,36 +148,98 @@ pub fn equity_vs_random(
         let (dealt, _) = deck.partial_shuffle(rng, opponents * 2 + board_needed);
         let mut board = view.board.clone();
         board.extend_from_slice(&dealt[opponents * 2..]);
-
-        let mut mine = board.clone();
-        mine.extend(view.hole_cards);
-        let me = evaluate_best(&mine);
-
-        let mut best_other = None;
-        for opponent in dealt[..opponents * 2].chunks(2) {
-            let mut theirs = board.clone();
-            theirs.extend_from_slice(opponent);
-            best_other = best_other.max(Some(evaluate_best(&theirs)));
-        }
-
-        match best_other {
-            Some(other) if other > me => {}
-            Some(other) if other == me => {
-                let tied = dealt[..opponents * 2]
-                    .chunks(2)
-                    .filter(|opponent| {
-                        let mut theirs = board.clone();
-                        theirs.extend_from_slice(opponent);
-                        evaluate_best(&theirs) == me
-                    })
-                    .count();
-                won += 1.0 / (tied + 1) as f64;
-            }
-            _ => won += 1.0,
-        }
+        won += pot_share(view.hole_cards, &board, &dealt[..opponents * 2]);
     }
 
     won / samples as f64
+}
+
+/// Like [`equity_vs_random`], but each opponent's hand is drawn from `range` (hand
+/// names as [`preflop_key`] gives them, e.g. `"AKs"`), for opponents whose betting
+/// says they rarely hold junk. If no hand in the range is left for an opponent
+/// (every one shares a card already dealt), that opponent gets a random hand.
+pub fn equity_vs_range(
+    view: &PlayerView,
+    opponents: usize,
+    range: &[&str],
+    samples: u32,
+    rng: &mut StdRng,
+) -> f64 {
+    let deck = unseen_cards(view);
+    let board_needed = 5 - view.board.len();
+
+    // Every pair of unseen cards that's in the range.
+    let mut combos: Vec<[Card; 2]> = Vec::new();
+    for (i, &a) in deck.iter().enumerate() {
+        for &b in &deck[i + 1..] {
+            if range.contains(&preflop_key([a, b]).as_str()) {
+                combos.push([a, b]);
+            }
+        }
+    }
+
+    let mut won = 0.0;
+    for _ in 0..samples {
+        // Each opponent: a random in-range pair that doesn't reuse a dealt card
+        // (a few tries each; then they're left for a random hand below).
+        let mut hands: Vec<Card> = Vec::with_capacity(opponents * 2);
+        for _ in 0..opponents {
+            let free = combos
+                .choose_multiple(rng, 20)
+                .find(|c| !hands.contains(&c[0]) && !hands.contains(&c[1]));
+            if let Some(combo) = free {
+                hands.extend_from_slice(combo);
+            }
+        }
+
+        // The rest of the deck: random hands for anyone left over, then the board.
+        let mut rest: Vec<Card> = deck
+            .iter()
+            .filter(|c| !hands.contains(c))
+            .copied()
+            .collect();
+        let short = opponents * 2 - hands.len();
+        let (dealt, _) = rest.partial_shuffle(rng, short + board_needed);
+        hands.extend_from_slice(&dealt[..short]);
+        let mut board = view.board.clone();
+        board.extend_from_slice(&dealt[short..]);
+
+        won += pot_share(view.hole_cards, &board, &hands);
+    }
+
+    won / samples as f64
+}
+
+/// Every card not in your hand or on the board.
+fn unseen_cards(view: &PlayerView) -> Vec<Card> {
+    let known: Vec<Card> = view.hole_cards.iter().chain(&view.board).copied().collect();
+    Deck::new()
+        .cards
+        .into_iter()
+        .filter(|c| !known.contains(c))
+        .collect()
+}
+
+/// Your share of the pot at showdown on a full `board`, against opponents' hole
+/// cards given two at a time: 1 for a win, 0 for a loss, split evenly on a tie.
+fn pot_share(hole: [Card; 2], board: &[Card], opponents: &[Card]) -> f64 {
+    let value = |cards: &[Card]| {
+        let mut all = board.to_vec();
+        all.extend_from_slice(cards);
+        evaluate_best(&all)
+    };
+    let me = value(&hole);
+    let mut tied = 0;
+    for opponent in opponents.chunks(2) {
+        let theirs = value(opponent);
+        if theirs > me {
+            return 0.0;
+        }
+        if theirs == me {
+            tied += 1;
+        }
+    }
+    1.0 / (tied + 1) as f64
 }
 
 /// How good a made hand is after the flop, in three buckets.
@@ -395,6 +452,31 @@ mod tests {
         view.hole_cards = cards("Ah Kh");
         view.board = board("Qh Jh Th 2c 3d");
         assert_eq!(equity_vs_random(&view, 7, 200, &mut rng), 1.0);
+    }
+
+    #[test]
+    fn equity_vs_range_is_lower_against_strong_hands() {
+        use rand::SeedableRng;
+        let mut rng = StdRng::seed_from_u64(7);
+        let mut view = first_view(2);
+        let strong = ["AA", "KK", "QQ", "JJ", "AKs", "AKo"];
+
+        // AKo is about 65% against a random hand, but well behind a premium range.
+        view.hole_cards = cards("As Kd");
+        let random = equity_vs_random(&view, 1, 2000, &mut rng);
+        let ranged = equity_vs_range(&view, 1, &strong, 2000, &mut rng);
+        assert!((0.60..0.70).contains(&random), "AKo vs random: {random}");
+        assert!((0.30..0.45).contains(&ranged), "AKo vs premiums: {ranged}");
+
+        // Any range: the same as random.
+        let everything: Vec<String> = (0..52)
+            .flat_map(|a| (0..52).map(move |b| (a, b)))
+            .filter(|(a, b)| a < b)
+            .map(|(a, b)| preflop_key([Deck::new().cards[a], Deck::new().cards[b]]))
+            .collect();
+        let all: Vec<&str> = everything.iter().map(String::as_str).collect();
+        let wide = equity_vs_range(&view, 1, &all, 2000, &mut rng);
+        assert!((0.60..0.70).contains(&wide), "AKo vs any range: {wide}");
     }
 
     #[test]

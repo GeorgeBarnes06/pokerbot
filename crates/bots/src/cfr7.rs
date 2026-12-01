@@ -14,12 +14,21 @@
 //! - **Parameters to tune:**
 //! - **Expected result:** (net chips / BB per 100 against `check_call`, and in the 8-bot table)
 
-use engine::state::Action;
+use engine::state::{Action, PlayerStatus};
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
 use crate::{kit, Bot};
+
+/// Hands an opponent who has raised this hand is assumed to hold (about 20% of
+/// deals): pairs, big aces, big suited cards and suited connectors.
+#[rustfmt::skip]
+const RAISER_RANGE: &[&str] = &[
+    "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    "AKs", "AQs", "AJs", "ATs", "A9s", "A5s", "A4s", "AKo", "AQo", "AJo", "ATo",
+    "KQs", "KJs", "KTs", "KQo", "KJo", "QJs", "QTs", "QJo", "JTs", "T9s", "98s", "87s",
+];
 
 #[allow(dead_code)] // remove once the strategy uses every field
 pub struct Cfr7 {
@@ -42,17 +51,29 @@ impl Cfr7 {
 
 #[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these
 impl Cfr7 {
-    fn range_equity(&mut self, view: &PlayerView) -> f64 {
-        // Your share of the pot against the hands opponents are *likely* to hold, not
-        // any two cards (that's MONTE).
-        //
-        // 1. Start from kit::equity_vs_random(view, opponents, self.samples, &mut self.rng).
-        // 2. Narrow it to a range: someone who raised preflop rarely holds 72o. One way is
-        //    to deal random hands but skip ones outside a range list (like FOLDBOT's
-        //    PREMIUM/PLAYABLE) and re-deal.
-        //
-        // Placeholder until written:
-        0.5
+    /// Your share of the pot against the hands opponents are *likely* to hold. When an
+    /// opponent still in the hand has raised, they rarely hold junk, so their hands
+    /// come from `RAISER_RANGE`; otherwise any two cards (as MONTE assumes).
+    fn range_equity(&mut self, view: &PlayerView) -> (f64, bool) {
+        let opponents = kit::players_in_hand(view) - 1;
+        let still_in = |seat: usize| {
+            view.seats.iter().any(|s| {
+                s.seat == seat
+                    && s.seat != view.seat
+                    && matches!(s.status, PlayerStatus::Active | PlayerStatus::AllIn)
+            })
+        };
+        let raised = view
+            .history
+            .iter()
+            .any(|a| matches!(a.action, Action::Raise { .. }) && still_in(a.seat));
+
+        let equity = if raised {
+            kit::equity_vs_range(view, opponents, RAISER_RANGE, self.samples, &mut self.rng)
+        } else {
+            kit::equity_vs_random(view, opponents, self.samples, &mut self.rng)
+        };
+        (equity, raised)
     }
 
     /// Expected chips won by each choice, as `[fold, call or check, bet or raise]`,
