@@ -5,13 +5,22 @@
 //!
 //! # Design
 //!
-//! Fill this in before writing the strategy:
-//!
-//! - **Idea:**
-//! - **Reads from `PlayerView`:**
-//! - **Remembers between hands (`observe`):**
-//! - **Parameters to tune:**
-//! - **Expected result:** (net chips / BB per 100 against `check_call`, and in the 8-bot table)
+//! - **Idea:** Balanced, opponent-blind play. Short-stacked (at or below
+//!   `push_fold_below_bb`) it only goes all-in or folds: `PUSH_RANGE` first in,
+//!   `CALL_PUSH_RANGE` against a raise. Deeper, it plays charts like GTO-LITE's, mixing
+//!   bluff re-raises with `THREE_BET_BLUFFS`. Postflop every bet is the same size, and
+//!   weak hands bluff at the balanced rate `f / (1 + 2f)` for a bet of `f` × pot, so a bet
+//!   gives nothing away; medium hands defend against bets up to pot size.
+//! - **Reads from `PlayerView`:** hole cards, board, own stack in big blinds, pot, amount
+//!   to call, current bet and the raises made this street.
+//! - **Remembers between hands (`observe`):** nothing; it ignores who it's playing.
+//! - **Parameters to tune:** the six hand lists, `push_fold_below_bb` (15),
+//!   `open_size_bb` (2.5), `reraise_multiple` (3), `three_bet_bluff_rate` (0.5),
+//!   `bet_fraction` (0.5, giving 25% bluffs), `max_call_fraction` (0.33).
+//! - **Expected result:** +77.6 BB/100 against `check_call` (5,000 heads-up hands): lower
+//!   than the others, because balanced bluffs lose to a player who never folds, and
+//!   half-pot value bets win less from one. 5th at the 8-bot table over 2,000 hands
+//!   (+61 BB/100), with only CFR-7 still a check/call stub.
 
 use engine::state::Action;
 use engine::view::PlayerView;
@@ -66,14 +75,14 @@ const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// `three_bet_bluff_rate`, called otherwise.
 const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s", "A3s"];
 
-#[allow(dead_code)] // remove once the strategy uses every field
 pub struct Nash {
     rng: StdRng,               // seeded per seat by the runner; use it for all randomness
     push_fold_below_bb: f64,   // at or below this many big blinds, play push/fold only
     open_size_bb: f64,         // normal preflop open size, in big blinds
     reraise_multiple: f64,     // re-raise size, as a multiple of the raise faced
     three_bet_bluff_rate: f64, // how often THREE_BET_BLUFFS re-raise rather than call
-    bet_fraction: f64,         // postflop bet size, as a fraction of the pot
+    bet_fraction: f64,         // postflop bet size, as a fraction of the pot (one size)
+    max_call_fraction: f64,    // largest medium-hand call, as a share of the pot
 }
 
 impl Nash {
@@ -85,11 +94,11 @@ impl Nash {
             reraise_multiple: 3.0,
             three_bet_bluff_rate: 0.5,
             bet_fraction: 0.5,
+            max_call_fraction: 0.33,
         }
     }
 }
 
-#[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these and notes is used
 impl Nash {
     /// Preflop: push/fold when short, otherwise the normal charts.
     fn preflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
@@ -165,17 +174,48 @@ impl Nash {
         action
     }
 
+    /// After the flop: one bet size for strong hands and bluffs alike, with bluffs in
+    /// the balanced proportion, so a bet gives nothing away.
     fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // Balanced betting: bet strong hands *and* some weak ones (bluffs) at the same
-        // size, so the bet gives nothing away.
-        //
-        // 1. Rate the hand with kit::made_hand(view).
-        // 2. Strong: bet self.bet_fraction of the pot.
-        // 3. Weak: bluff a set share of the time (self.rng), otherwise check or fold.
-        // 4. Facing a bet: call when kit::pot_odds(view) is below your estimated equity.
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        let nobody_bet = view.to_call == 0;
+
+        // Balanced bluffing: a bet of f × pot risks f to win 1 + f, and the caller needs
+        // f / (1 + 2f) equity to call. Bluffing that share leaves them nothing to gain by
+        // calling or folding (half-pot bet: 0.5 / 2 = 25%).
+        let f = self.bet_fraction;
+        let bluff_rate = f / (1.0 + 2.0 * f);
+
+        let (label, action) = match kit::strength(view) {
+            kit::Strength::Strong => {
+                if nobody_bet {
+                    ("strong, bet", kit::raise_pot_fraction(view, f))
+                } else {
+                    ("strong, call", kit::check_or_call(view))
+                }
+            }
+            kit::Strength::Medium => {
+                // Check, and defend against bets up to pot size (pot odds up to 1/3),
+                // so bluffs against it don't win automatically.
+                if nobody_bet {
+                    ("medium, check", kit::check_or_call(view))
+                } else if kit::pot_odds(view) <= self.max_call_fraction {
+                    ("medium, defend", kit::check_or_call(view))
+                } else {
+                    ("medium, fold", kit::check_or_fold(view))
+                }
+            }
+            kit::Strength::Weak => {
+                if nobody_bet && self.rng.gen_bool(bluff_rate) {
+                    ("weak, balanced bluff", kit::raise_pot_fraction(view, f))
+                } else {
+                    ("weak, give up", kit::check_or_fold(view))
+                }
+            }
+        };
+
+        let did = kit::describe(action);
+        notes.push(format!("postflop: {label}, {did}"));
+        action
     }
 }
 
