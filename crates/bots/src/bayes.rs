@@ -5,13 +5,24 @@
 //!
 //! # Design
 //!
-//! Fill this in before writing the strategy:
-//!
-//! - **Idea:**
-//! - **Reads from `PlayerView`:**
-//! - **Remembers between hands (`observe`):**
-//! - **Parameters to tune:**
-//! - **Expected result:** (net chips / BB per 100 against `check_call`, and in the 8-bot table)
+//! - **Idea:** FOLDBOT's tight lists and strong/medium/weak play, adjusted to the main
+//!   opponent (the last raiser, or the only one left). Two beliefs per opponent, each
+//!   starting from a prior and moving towards what's been seen: how loose they are
+//!   preflop, and how often they fold to a bet after the flop. Preflop it calls loose
+//!   raisers with more hands and folds playables to tight ones. Postflop it bluffs only
+//!   players who fold a lot, and bets bigger for value into players who rarely fold.
+//! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, current bet,
+//!   raises this street, every seat's name and status, and the hand's action history.
+//! - **Remembers between hands (`observe`):** per opponent name: hands dealt, hands
+//!   played and raised preflop, bets faced after the flop, and folds to them.
+//! - **Parameters to tune:** the priors (`prior_strength` 10, `prior_fold_rate` 0.4,
+//!   `prior_looseness` 0.25), the type thresholds (loose above 0.40, tight below 0.15,
+//!   folder above 0.5, caller below 0.3), `open_size_bb` (2.5), `reraise_multiple` (3),
+//!   `bet_fraction` (0.66), `big_bet_fraction` (1.0), `max_call_fraction` (0.3), and the
+//!   three hand lists.
+//! - **Expected result:** +241.3 BB/100 against `check_call` (5,000 heads-up hands; it
+//!   never folds, so BAYES never bluffs it). With CFR-7 and NASH still check/call stubs,
+//!   3rd at the 8-bot table over 2,000 hands (+413 BB/100).
 
 use std::collections::HashMap;
 
@@ -23,26 +34,53 @@ use rand::SeedableRng;
 
 use crate::{kit, Bot};
 
+/// Hands it always raises and re-raises (the same as FOLDBOT's).
+const PREMIUM: &[&str] = &["AA", "KK", "QQ", "JJ", "AKs", "AKo"];
+/// Hands it opens, and calls one raise with unless the raiser is tight.
+const PLAYABLE: &[&str] = &["TT", "99", "88", "AQs", "AQo", "AJs", "KQs"];
+/// Extra hands it calls a raise with when the raiser is loose.
+#[rustfmt::skip]
+const LOOSE_EXTRA: &[&str] = &[
+    "77", "66", "55", "44", "33", "22",
+    "ATs", "KJs", "QJs", "JTs", "AJo",
+];
+
 /// What BAYES has seen one opponent do, counted in `observe`.
-#[allow(dead_code)] // remove once the strategy reads every field
 #[derive(Clone, Debug, Default)]
 struct OpponentStats {
     hands: u32,          // hands this opponent was dealt in
     played_preflop: u32, // hands they put chips in voluntarily (called or raised)
+    #[allow(dead_code)] // counted, not yet used by the strategy
     raised_preflop: u32, // hands they raised preflop
     faced_bet: u32,      // times they faced a bet after the flop
     folded_to_bet: u32,  // ...and folded
 }
 
-#[allow(dead_code)] // remove once the strategy uses every field
 pub struct Bayes {
-    rng: StdRng,                               // seeded per seat by the runner
+    #[allow(dead_code)] // unused until the strategy needs randomness
+    rng: StdRng, // seeded per seat by the runner
+
+    // What it knows
     seat: Option<usize>,                       // own seat, learned in decide
     opponents: HashMap<String, OpponentStats>, // by player name (stable across hands)
-    prior_strength: f64,                       // pretend hands seen before any data
-    prior_fold_rate: f64,                      // assumed fold-to-bet rate with no data
-    open_size_bb: f64,                         // preflop open size, in big blinds
-    bet_fraction: f64,                         // postflop bet size, as a fraction of the pot
+
+    // Beliefs before any data
+    prior_strength: f64,  // how many pretend hands the prior is worth
+    prior_fold_rate: f64, // assumed fold-to-bet rate with no data
+    prior_looseness: f64, // assumed share of hands played, with no data
+
+    // Opponent types
+    loose_above: f64,  // looseness above which a raiser counts as loose
+    tight_below: f64,  // looseness below which a raiser counts as tight
+    folder_above: f64, // fold rate above which it bluffs them
+    caller_below: f64, // fold rate below which it bets bigger for value
+
+    // Sizes
+    open_size_bb: f64,      // preflop open size, in big blinds
+    reraise_multiple: f64,  // re-raise size, as a multiple of the raise faced
+    bet_fraction: f64,      // postflop bet and bluff size, as a fraction of the pot
+    big_bet_fraction: f64,  // value bet size against callers
+    max_call_fraction: f64, // largest medium-hand call, as a share of the pot
 }
 
 impl Bayes {
@@ -53,13 +91,20 @@ impl Bayes {
             opponents: HashMap::new(),
             prior_strength: 10.0,
             prior_fold_rate: 0.4,
+            prior_looseness: 0.25,
+            loose_above: 0.40,
+            tight_below: 0.15,
+            folder_above: 0.5,
+            caller_below: 0.3,
             open_size_bb: 2.5,
+            reraise_multiple: 3.0,
             bet_fraction: 0.66,
+            big_bet_fraction: 1.0,
+            max_call_fraction: 0.3,
         }
     }
 }
 
-#[allow(dead_code, unused_variables, clippy::ptr_arg)] // remove once decide calls these and notes is used
 impl Bayes {
     /// Belief about how often `name` folds to a bet after the flop.
     ///
@@ -73,6 +118,17 @@ impl Bayes {
         let folds = stats.folded_to_bet as f64 + self.prior_fold_rate * self.prior_strength;
         let bets = stats.faced_bet as f64 + self.prior_strength;
         folds / bets
+    }
+
+    /// Belief about the share of hands `name` plays voluntarily preflop (called or
+    /// raised), starting from the prior and moving towards what's been seen.
+    fn looseness(&self, name: &str) -> f64 {
+        let Some(stats) = self.opponents.get(name) else {
+            return self.prior_looseness; // never seen them: use the guess
+        };
+        let played = stats.played_preflop as f64 + self.prior_looseness * self.prior_strength;
+        let hands = stats.hands as f64 + self.prior_strength;
+        played / hands
     }
 
     /// The opponent to adjust to: the last opponent to bet or raise this hand, or
@@ -106,24 +162,113 @@ impl Bayes {
         }
     }
 
+    /// Preflop: the hand lists, adjusted to how loose the raiser is.
     fn preflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // A solid default range (like FOLDBOT's lists), adjusted per opponent:
-        // - against someone who plays lots of hands (played_preflop / hands high), play
-        //   more and raise for value;
-        // - against someone who raises rarely, respect their raises and fold more.
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // FOLDBOT-style lists, adjusted to the raiser: call more against loose players
+        // (their raises are often weak), fold more against tight ones (they have it).
+
+        // What do I have, and what's happened so far?
+        let hand_name = kit::preflop_key(view.hole_cards); // e.g. "AKs"
+        let hand = hand_name.as_str();
+        let raises = kit::raises_this_street(view); // 0 = nobody has raised yet
+        let open_to = (self.open_size_bb * view.blinds.big as f64) as u64; // 2.5 × 100 = 250
+        let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64; // 3 × the raise
+
+        // Who am I up against, and how loose are they? No clear opponent: the prior.
+        let opponent = self.main_opponent(view);
+        let loose = opponent
+            .map(|n| self.looseness(n))
+            .unwrap_or(self.prior_looseness);
+        let is_loose = loose > self.loose_above; // plays lots of hands: raises are often weak
+        let is_tight = loose < self.tight_below; // plays few hands: a raise means a strong hand
+
+        let playable = PLAYABLE.contains(&hand);
+        let loose_extra = LOOSE_EXTRA.contains(&hand);
+
+        let (label, action) = if raises == 0 && (PREMIUM.contains(&hand) || playable) {
+            // First in with a good hand: open.
+            ("open", kit::raise_to(view, open_to))
+        } else if raises == 0 {
+            // First in with anything else: check (big blind) or fold.
+            ("not in range", kit::check_or_fold(view))
+        } else if PREMIUM.contains(&hand) {
+            // Facing any raise with a premium: re-raise.
+            ("premium", kit::raise_to(view, reraise_to))
+        } else if raises == 1 && is_loose && (playable || loose_extra) {
+            // Loose raiser: call with more hands.
+            ("loose raiser, call", kit::check_or_call(view))
+        } else if raises == 1 && !is_tight && playable {
+            // Normal raiser: call the usual playable hands.
+            ("call", kit::check_or_call(view))
+        } else if raises == 1 && is_tight && playable {
+            // Tight raiser: they probably have it, so fold.
+            ("tight raiser, fold", kit::check_or_fold(view))
+        } else {
+            // Too many raises, or not in range: fold.
+            ("fold", kit::check_or_fold(view))
+        };
+
+        let did = kit::describe(action);
+        let name = opponent.unwrap_or("nobody");
+        notes.push(format!(
+            "{hand_name} vs {name} (loose {loose:.2}), {raises} raises: {label}, {did}"
+        ));
+        action
     }
 
+    /// After the flop: hand strength, adjusted to how often the opponent folds.
     fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
-        // 1. opponent = self.main_opponent(view); belief = self.fold_rate(name).
-        // 2. Bluff more against opponents who fold a lot, never against ones who don't.
-        // 3. Bet strong hands for value; bigger against opponents who call too much.
-        // 4. Note the belief: e.g. "MONTE folds 62% to bets, bluff".
-        //
-        // Placeholder until written:
-        kit::check_or_call(view)
+        // FOLDBOT's strong/medium/weak play, adjusted to how often the main opponent
+        // folds to bets: bluff players who fold a lot, bet bigger into ones who don't.
+
+        // Who am I up against, and how often do they fold? No clear opponent: the prior.
+        let opponent = self.main_opponent(view);
+        let folds = opponent
+            .map(|n| self.fold_rate(n))
+            .unwrap_or(self.prior_fold_rate);
+        let is_folder = folds > self.folder_above; // folds a lot: bluff them
+        let is_caller = folds < self.caller_below; // rarely folds: never bluff, bet big for value
+        let nobody_bet = view.to_call == 0;
+
+        let (label, action) = match kit::strength(view) {
+            kit::Strength::Strong => {
+                if nobody_bet {
+                    // Value bet: bigger against callers, who pay anyway.
+                    let size = if is_caller {
+                        self.big_bet_fraction
+                    } else {
+                        self.bet_fraction
+                    };
+                    ("strong, bet", kit::raise_pot_fraction(view, size))
+                } else {
+                    ("strong, call", kit::check_or_call(view))
+                }
+            }
+            kit::Strength::Medium => {
+                // Keep the pot small: check, and only pay for cheap bets.
+                if nobody_bet {
+                    ("medium, check", kit::check_or_call(view))
+                } else if kit::pot_odds(view) <= self.max_call_fraction {
+                    ("medium, cheap call", kit::check_or_call(view))
+                } else {
+                    ("medium, fold", kit::check_or_fold(view))
+                }
+            }
+            kit::Strength::Weak => {
+                // Bluff only opponents the data says fold a lot.
+                if nobody_bet && is_folder {
+                    let bluff = kit::raise_pot_fraction(view, self.bet_fraction);
+                    ("weak, bluff", bluff)
+                } else {
+                    ("weak, give up", kit::check_or_fold(view))
+                }
+            }
+        };
+
+        let did = kit::describe(action);
+        let name = opponent.unwrap_or("nobody");
+        notes.push(format!("vs {name} (folds {folds:.2}): {label}, {did}"));
+        action
     }
 }
 
