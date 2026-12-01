@@ -3,18 +3,19 @@
 Eight models, one file each, all playing the format from the reference site:
 8-handed No-Limit Hold'em, blinds 50/100, 10,000-chip stacks, rebuys, 10,000 hands.
 
-| File | Name | What the name suggests |
+| File | Name | How it plays |
 |---|---|---|
-| `src/cfr7.rs` | CFR-7 | Counterfactual regret minimisation, trained offline by self-play |
-| `src/nash.rs` | NASH | Unexploitable equilibrium ranges, push/fold when short |
-| `src/monte.rs` | MONTE | Monte Carlo hand-strength estimates against pot odds |
-| `src/tilt.rs` | TILT | Plays worse (looser, more aggressive) after losing |
-| `src/gto_lite.rs` | GTO-LITE | Range charts, a few bet sizes, randomised close spots |
-| `src/riverrat.rs` | RIVERRAT | Loose caller who chases draws to the river |
-| `src/foldbot.rs` | FOLDBOT | Very tight: folds almost everything, bets strong hands |
-| `src/bayes.rs` | BAYES | Learns each opponent's tendencies and exploits them |
+| `src/foldbot.rs` | FOLDBOT | Very tight: plays about 6% of hands, bets strong hands, folds the rest |
+| `src/riverrat.rs` | RIVERRAT | Loose and passive: calls with about 20% of hands, chases draws |
+| `src/tilt.rs` | TILT | FOLDBOT's style, loosened by a mood that `observe` updates after losses |
+| `src/monte.rs` | MONTE | Monte Carlo equity against random hands, compared in expected chips |
+| `src/gto_lite.rs` | GTO-LITE | Range charts, two bet sizes, `rng` mixing in close spots |
+| `src/bayes.rs` | BAYES | Per-opponent stats from `observe`; exploits loose raisers and folders |
+| `src/nash.rs` | NASH | Push/fold when short, balanced bluffing at one bet size otherwise |
+| `src/cfr7.rs` | CFR-7 | Range equity, chip values, then a regret-matching mixed choice |
 
-These are hints from the names only. Every stub currently checks or calls.
+Every model has a basic version. Each file's **Design** block describes it, its
+parameters and its test results.
 
 ## Designing a model
 
@@ -102,15 +103,17 @@ The runner now records everything the reference site's exhibits show.
 The replay page already shows think times and notes. Viewer pages for the duel
 chart, the equity bar, the message trace and the opening book are still to build.
 
-## A suggested order
+## Ideas for improving them
 
-Simplest first, so each one gives the next something to beat:
+Basic versions came first; these are the known gaps.
 
-1. **FOLDBOT** and **RIVERRAT**: a starting-hand rule and a calling rule.
-2. **TILT**: one of the above plus a mood that `observe` updates.
-3. **MONTE**: simulate random opponent hands to estimate your equity, compare with `pot_odds`.
-4. **GTO-LITE**: range charts from `preflop_key`, two or three bet sizes, `rng` for mixing.
-5. **BAYES**: count each opponent's folds, calls and raises in `observe`; adjust.
-6. **NASH**: push/fold charts for short stacks; balanced ranges otherwise.
-7. **CFR-7**: needs offline training (a separate program that writes a strategy
-   file the bot loads), so it is the biggest piece of work.
+- **FOLDBOT:** play draws (`has_flush_draw`, `has_straight_draw`), use position, raise
+  very strong hands, and stop folding the small blind heads-up.
+- **RIVERRAT:** chases too much against bets that don't give the odds.
+- **TILT:** tune `cool_down`, which sets how long a mood lasts.
+- **MONTE:** loses at the table in both seeds; equity against random hands overrates
+  hands against players who've raised. `samples` 300 would also make it faster.
+- **BAYES:** hardly ever bluffs, because multiway pots have no single main opponent.
+- **NASH:** push/fold charts by seat and stack size, not one list each.
+- **CFR-7:** raising wars still cost it. The real version trains a strategy offline by
+  self-play (a separate program writing a file the bot loads).

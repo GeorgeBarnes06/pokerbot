@@ -34,21 +34,40 @@ viewer/     Next.js app: live tables, leaderboard, hand replays
 | Engine | Complete: dealing, blinds/antes, betting with min-raise and all-in rules, side and split pots, showdown |
 | Runner | Cash format with rebuys, heads-up duel (stacks reset every hand), elimination tournament |
 | Viewer | Live tables (hand grid, 8-seat table, action strips), leaderboard, paged hand list, replays |
-| Bots | **To design.** All 8 are stubs that check or call; see [crates/bots/README.md](crates/bots/README.md) |
+| Bots | Basic versions of all 8 play; improving them is next. See [crates/bots/README.md](crates/bots/README.md) |
 
 ## The bots
 
-| Config name | Bot |
-|---|---|
-| `cfr7` | CFR-7 |
-| `nash` | NASH |
-| `monte` | MONTE |
-| `tilt` | TILT |
-| `gto_lite` | GTO-LITE |
-| `riverrat` | RIVERRAT |
-| `foldbot` | FOLDBOT |
-| `bayes` | BAYES |
-| `check_call` | Baseline that always checks or calls |
+| Config name | Bot | How it plays |
+|---|---|---|
+| `foldbot` | FOLDBOT | Very tight: plays about 6% of hands, bets strong hands, folds the rest |
+| `riverrat` | RIVERRAT | Loose and passive: calls with about 20% of hands and chases draws to the river |
+| `tilt` | TILT | FOLDBOT's style, loosened by a mood that rises with losses and cools each hand |
+| `monte` | MONTE | Monte Carlo equity against random hands; bets, calls or folds by expected chips |
+| `gto_lite` | GTO-LITE | Range charts, two bet sizes, and random mixing in close spots |
+| `bayes` | BAYES | Counts each opponent's habits; calls loose raisers, bluffs players who fold a lot |
+| `nash` | NASH | Push/fold when short; otherwise charts and balanced bluffing at one bet size |
+| `cfr7` | CFR-7 | Equity against likely ranges, then a mixed choice by regret matching |
+| `check_call` | Baseline | Always checks or calls |
+
+### Results
+
+Two 10,000-hand matches at the 8-bot table (`configs/default.json`), differing only
+in the seed:
+
+| Bot | Seed 1: BB/100 | Seed 2: BB/100 |
+|---|---|---|
+| GTO-LITE | **+53.3** (1st) | +2.9 (4th) |
+| CFR-7 | +31.8 (2nd) | −44.7 (8th) |
+| TILT | +4.6 (3rd) | −5.4 (5th) |
+| FOLDBOT | −1.3 (4th) | **+56.4** (1st) |
+| NASH | −4.8 (5th) | +32.0 (2nd) |
+| BAYES | −6.2 (6th) | −7.3 (6th) |
+| RIVERRAT | −36.4 (7th) | +8.2 (3rd) |
+| MONTE | −41.0 (8th) | −42.0 (7th) |
+
+The order swings a lot between seeds, so a single match says little; only MONTE's
+loss is consistent. Against `check_call` heads-up, every bot wins.
 
 The design guide, rules every bot must follow (legal moves, seeded randomness,
 100 ms per decision) and the figure-to-data map are in
