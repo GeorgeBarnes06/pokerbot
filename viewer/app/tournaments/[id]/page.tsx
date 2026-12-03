@@ -92,6 +92,7 @@ async function Match({ id, page }: { id: string; page: number }) {
           totalHands={summary.hands.length}
           tableSize={config.players.length}
           playerCount={config.players.length}
+          bots={config.players.map((p) => p.bot)}
           handsPerSecond={summary.hands_per_second}
           grid={gridData(summary)}
           initialHand={firstHand}
@@ -244,7 +245,7 @@ function HandTable({ summary, id, page }: { summary: MatchSummary; id: string; p
   const current = Number.isInteger(page) ? Math.min(Math.max(page, 1), pages) : 1;
   const start = (current - 1) * HANDS_PER_PAGE;
   const rows = summary.hands.slice(start, start + HANDS_PER_PAGE);
-  const nameOf = new Map(summary.config.players.map((p, seat) => [seat, p.name]));
+  const players = summary.config.players;
   const pageHref = (n: number) => `/tournaments/${id}?page=${n}`;
 
   const pager = (
@@ -291,9 +292,15 @@ function HandTable({ summary, id, page }: { summary: MatchSummary; id: string; p
                   {hand.blinds.ante > 0 && <span className="text-muted"> +{chips(hand.blinds.ante)}</span>}
                 </td>
                 <td className="pr-6 text-right tabular-nums">{chips(hand.pot)}</td>
-                <td className="pr-6 uppercase">
-                  <span className="text-green">W</span>{" "}
-                  {hand.winners.map((seat) => nameOf.get(seat)).join(", ")}
+                <td className="pr-6 whitespace-nowrap uppercase">
+                  <span className="flex flex-wrap items-center gap-x-3">
+                    {hand.winners.map((seat) => (
+                      <span key={seat} className="flex items-center gap-2">
+                        <Swatch color={botInfo(players[seat].bot).color} />
+                        {players[seat].name}
+                      </span>
+                    ))}
+                  </span>
                 </td>
                 <td className={hand.showdown ? "" : "text-muted"}>
                   {hand.showdown ? "SHOWDOWN" : "FOLDS"}

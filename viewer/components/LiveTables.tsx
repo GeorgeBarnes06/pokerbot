@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { PlayingCard } from "@/components/PlayingCard";
 import { TableGrid, type GridData, type LiveCell } from "@/components/TableGrid";
+import { Swatch } from "@/components/Sheet";
+import { botInfo } from "@/lib/bots";
 import { chips } from "@/lib/format";
 import { ACTION_CODES, buildFrames, streetName, WAIT, type Frame, type SeatFrame } from "@/lib/replay";
 import { seatPosition } from "@/lib/seats";
@@ -19,6 +21,8 @@ interface Props {
   totalHands: number;
   tableSize: number;
   playerCount: number;
+  /** Config name of the bot in each seat, for its colour. */
+  bots: string[];
   handsPerSecond: number;
   grid: GridData;
   initialHand: HandLog;
@@ -32,6 +36,7 @@ export function LiveTables({
   totalHands,
   tableSize,
   playerCount,
+  bots,
   handsPerSecond,
   grid,
   initialHand,
@@ -53,6 +58,7 @@ export function LiveTables({
   const last = frames.length - 1;
   const frame = frames[Math.min(step, last)];
 
+  const colors = useMemo(() => bots.map((bot) => botInfo(bot).color), [bots]);
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
   const pageVisible = useSyncExternalStore(subscribeVisibility, () => !document.hidden, () => true);
   // Autoplay respects reduced motion until the viewer presses play themselves.
@@ -183,6 +189,7 @@ export function LiveTables({
         totalHands={totalHands}
         featured={hand.hand_number}
         tableSize={tableSize}
+        colors={colors}
         data={grid}
         live={live}
         onPick={pickHand}
@@ -246,10 +253,10 @@ export function LiveTables({
         <span>{frame.type === "show" ? "SHOWDOWN" : streetName(frame.street)}</span>
       </Line>
 
-      <Table frame={frame} tableSize={tableSize} />
+      <Table frame={frame} tableSize={tableSize} colors={colors} />
 
       <div className="mt-4 text-center">ACTION</div>
-      <Strips frames={frames} step={step} onStep={stepTo} />
+      <Strips frames={frames} step={step} onStep={stepTo} colors={colors} />
       <p className="flex flex-wrap gap-x-[1ch] text-muted">
         {ACTION_CODES.map(([code, name]) => (
           <span key={code} className="whitespace-nowrap">
@@ -263,7 +270,7 @@ export function LiveTables({
   );
 }
 
-function Table({ frame, tableSize }: { frame: Frame; tableSize: number }) {
+function Table({ frame, tableSize, colors }: { frame: Frame; tableSize: number; colors: string[] }) {
   return (
     <figure aria-label="Featured table" className="relative mx-auto my-6 aspect-[2/3] w-full sm:aspect-[2/1]">
       <div className="absolute inset-[15%_10%] rounded-[50%] border border-ink shadow-[0_0_0_5px_var(--paper),0_0_0_6px_var(--ink)]" />
@@ -291,7 +298,7 @@ function Table({ frame, tableSize }: { frame: Frame; tableSize: number }) {
             style={style}
             className="absolute top-[var(--yt)] left-[var(--xt)] -translate-x-1/2 -translate-y-1/2 sm:top-[var(--yw)] sm:left-[var(--xw)]"
           >
-            <Seat seat={seat} turn={frame.actor === seat.seat && frame.type !== "show"} won={frame.type === "show" && seat.isWinner} />
+            <Seat seat={seat} color={colors[seat.seat]} turn={frame.actor === seat.seat && frame.type !== "show"} won={frame.type === "show" && seat.isWinner} />
           </div>
         );
       })}
@@ -299,7 +306,7 @@ function Table({ frame, tableSize }: { frame: Frame; tableSize: number }) {
   );
 }
 
-function Seat({ seat, turn, won }: { seat: SeatFrame; turn: boolean; won: boolean }) {
+function Seat({ seat, color, turn, won }: { seat: SeatFrame; color: string; turn: boolean; won: boolean }) {
   const equity = seat.equity === null ? "--" : `${Math.round(seat.equity * 100)}%`;
   return (
     <div
@@ -310,15 +317,20 @@ function Seat({ seat, turn, won }: { seat: SeatFrame; turn: boolean; won: boolea
       <div className="mb-1 flex min-h-[37px] gap-1">
         {seat.holeCards?.map((card, i) => <PlayingCard key={i} card={card} muted={seat.folded} />)}
       </div>
-      <div className={`px-[.6ch] whitespace-nowrap ${turn || won ? "bg-ink text-paper" : ""}`}>
-        {seat.label}
-        {seat.isButton ? " (D)" : ""}
+      <div className="flex items-center gap-1">
+        <span className={seat.folded ? "opacity-35" : ""}>
+          <Swatch color={color} />
+        </span>
+        <span className={`px-[.6ch] whitespace-nowrap ${turn || won ? "bg-ink text-paper" : ""}`}>
+          {seat.label}
+          {seat.isButton ? " (D)" : ""}
+        </span>
       </div>
       <div className="whitespace-nowrap">
         {chips(seat.stack)} {equity}
       </div>
       <div className={`my-0.5 h-1 w-[10ch] border ${seat.folded ? "border-faint" : "border-ink"}`}>
-        <i className="block h-full bg-ink" style={{ width: `${(seat.equity ?? 0) * 100}%` }} />
+        <i className="block h-full" style={{ width: `${(seat.equity ?? 0) * 100}%`, background: color }} />
       </div>
       <div className="min-h-[1.35em] whitespace-nowrap">{seat.act || " "}</div>
     </div>
@@ -333,7 +345,17 @@ function anchor(percent: number): string {
 }
 
 /** One row per seat: action letters laid out along the hand's timeline. */
-function Strips({ frames, step, onStep }: { frames: Frame[]; step: number; onStep: (step: number) => void }) {
+function Strips({
+  frames,
+  step,
+  onStep,
+  colors,
+}: {
+  frames: Frame[];
+  step: number;
+  onStep: (step: number) => void;
+  colors: string[];
+}) {
   const last = Math.max(1, frames.length - 1);
   const pos = (j: number) => (j / last) * 100;
   const current = frames[Math.min(step, frames.length - 1)];
@@ -361,7 +383,13 @@ function Strips({ frames, step, onStep }: { frames: Frame[]; step: number; onSte
         })}
       </StripRow>
       {current.seats.map((seat) => (
-        <StripRow key={seat.seat} name={seat.label} short={`S${seat.seat + 1}`} out={seat.folded}>
+        <StripRow
+          key={seat.seat}
+          name={seat.label}
+          short={`S${seat.seat + 1}`}
+          color={colors[seat.seat]}
+          out={seat.folded}
+        >
           {frames.flatMap((f, j) => {
             const code = f.actor === seat.seat ? f.code : f.type === "show" && f.winners.includes(seat.seat) ? "W" : null;
             if (!code) return [];
@@ -388,17 +416,30 @@ function Strips({ frames, step, onStep }: { frames: Frame[]; step: number; onSte
 function StripRow({
   name,
   short,
+  color,
   out = false,
   children,
 }: {
   name: string;
   short: string;
+  color?: string;
   out?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex gap-x-[1ch]">
-      <span className={`w-[4ch] flex-none overflow-hidden whitespace-nowrap sm:w-[14ch] ${out ? "text-muted" : ""}`}>
+      <span
+        className={`flex w-[6ch] flex-none items-center gap-1.5 overflow-hidden whitespace-nowrap sm:w-[16ch] ${
+          out ? "text-muted" : ""
+        }`}
+      >
+        {color ? (
+          <span className={out ? "opacity-35" : ""}>
+            <Swatch color={color} />
+          </span>
+        ) : (
+          <span className="w-2.5 flex-none" />
+        )}
         <span className="hidden sm:inline">{name}</span>
         <span className="sm:hidden">{short}</span>
       </span>

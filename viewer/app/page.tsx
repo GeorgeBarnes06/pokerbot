@@ -118,7 +118,14 @@ async function MatchList() {
               </td>
               <td className="pr-6">{m.format}</td>
               <td className="pr-6 tabular-nums">{m.seed}</td>
-              <td className="pr-6 tabular-nums">{m.players}</td>
+              <td className="pr-6">
+                <span className="flex items-center gap-1" title={m.bots.map((b) => botInfo(b).name).join(", ")}>
+                  {m.bots.map((b, i) => (
+                    <Swatch key={i} color={botInfo(b).color} />
+                  ))}
+                  <span className="ml-1 tabular-nums text-muted">{m.players}</span>
+                </span>
+              </td>
               <td className="pr-6 text-right tabular-nums">{chips(m.hands)}</td>
               <td className="uppercase">
                 {m.finished || m.rebuy ? (

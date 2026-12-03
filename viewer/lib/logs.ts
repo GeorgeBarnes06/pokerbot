@@ -21,6 +21,8 @@ export interface MatchListing {
   id: string;
   seed: number;
   players: number;
+  /** Config name of each seat's bot, in seat order. */
+  bots: string[];
   hands: number;
   /** "DUEL" (stacks reset each hand), "CASH" (rebuys) or "ELIMINATION". */
   format: string;
@@ -69,6 +71,7 @@ export async function listMatches(): Promise<MatchListing[]> {
           id,
           seed: summary.config.seed,
           players: summary.config.players.length,
+          bots: summary.config.players.map((p) => p.bot),
           hands: summary.hands.length,
           format: summary.config.reset_stacks_each_hand
             ? "DUEL"
