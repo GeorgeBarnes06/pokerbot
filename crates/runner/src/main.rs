@@ -2,13 +2,14 @@
 //!
 //! Usage: `cargo run -p runner -- [config.json]` (defaults to `configs/default.json`).
 //! Add `--seeds N` to play the config over N seeds and average the results instead
-//! (see `benchmark`); that writes no logs.
+//! (see `benchmark`); that writes only `logs/benchmark-<config>.json`.
 //!
 //! The log folder holds `summary.json` (config, standings, one line per hand) and
 //! `hands/<n>.json` with every hand in full, so the viewer never loads the whole match.
 
 mod benchmark;
 mod config;
+mod style;
 mod tournament;
 
 use std::fs;
@@ -21,7 +22,7 @@ use tournament::TournamentLog;
 
 fn main() -> ExitCode {
     let result = parse_args().and_then(|(path, seeds)| match seeds {
-        Some(seeds) => load(&path).and_then(|config| benchmark::run(&config, seeds)),
+        Some(seeds) => load(&path).and_then(|config| benchmark::run(&config, &path, seeds)),
         None => run(&path),
     });
 

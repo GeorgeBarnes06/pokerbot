@@ -11,6 +11,17 @@
   --red: #d0141e;
   --amber: #b06300;
   --warn: #ffc400;
+
+  /* One fixed colour per bot (validated categorical palette, light steps). Bots are
+     coloured by who they are, never by rank, on every page. */
+  --bot-cfr7: #257de0;
+  --bot-nash: #f47230;
+  --bot-monte: #00b894;
+  --bot-tilt: #f2a600;
+  --bot-gto_lite: #ee7fac;
+  --bot-riverrat: #008a17;
+  --bot-foldbot: #6a4ce2;
+  --bot-bayes: #ec4647;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -22,6 +33,14 @@
     --gutter: #747474;
     --red: #ff4b55;
     --amber: #e8962e;
+    --bot-cfr7: #338ced;
+    --bot-nash: #e76624;
+    --bot-monte: #00a888;
+    --bot-tilt: #d28e05;
+    --bot-gto_lite: #e24d8b;
+    --bot-riverrat: #0aac23;
+    --bot-foldbot: #9887ef;
+    --bot-bayes: #eb6263;
   }
 }
 
@@ -33,6 +52,14 @@
   --gutter: #747474;
   --red: #ff4b55;
   --amber: #e8962e;
+  --bot-cfr7: #338ced;
+  --bot-nash: #e76624;
+  --bot-monte: #00a888;
+  --bot-tilt: #d28e05;
+  --bot-gto_lite: #e24d8b;
+  --bot-riverrat: #0aac23;
+  --bot-foldbot: #9887ef;
+  --bot-bayes: #eb6263;
 }
 
 @theme inline {

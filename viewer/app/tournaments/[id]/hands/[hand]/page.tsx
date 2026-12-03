@@ -36,6 +36,7 @@ async function Hand({ id, handNumber, autoplay }: { id: string; handNumber: numb
           totalHands={summary.hands.length}
           tableSize={summary.config.players.length}
           playerCount={summary.config.players.length}
+          bots={summary.config.players.map((p) => p.bot)}
           handsPerSecond={summary.hands_per_second}
           grid={gridData(summary)}
           initialHand={hand}

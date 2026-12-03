@@ -5,7 +5,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { HandLog, MatchSummary } from "@/types/log";
+import type { BenchmarkReport, HandLog, MatchSummary } from "@/types/log";
 
 /**
  * Defaults to the repo's logs/ folder, next to viewer/. Logs are read at request
@@ -21,12 +21,16 @@ export interface MatchListing {
   id: string;
   seed: number;
   players: number;
+  /** Config name of each seat's bot, in seat order. */
+  bots: string[];
   hands: number;
   /** "DUEL" (stacks reset each hand), "CASH" (rebuys) or "ELIMINATION". */
   format: string;
   rebuy: boolean;
   finished: boolean;
   leader: string | null;
+  /** The leader's config name, for its colour. */
+  leaderBot: string | null;
 }
 
 async function readJson<T>(...parts: string[]): Promise<T | null> {
@@ -67,6 +71,7 @@ export async function listMatches(): Promise<MatchListing[]> {
           id,
           seed: summary.config.seed,
           players: summary.config.players.length,
+          bots: summary.config.players.map((p) => p.bot),
           hands: summary.hands.length,
           format: summary.config.reset_stacks_each_hand
             ? "DUEL"
@@ -76,8 +81,30 @@ export async function listMatches(): Promise<MatchListing[]> {
           rebuy: summary.config.rebuy || summary.config.reset_stacks_each_hand,
           finished: summary.finished,
           leader: summary.standings[0]?.name ?? null,
+          leaderBot: summary.standings[0]?.bot ?? null,
         };
       }),
   );
   return listings.filter((listing) => listing !== null);
+}
+
+/** Benchmark reports (`logs/benchmark-<config>.json`), newest config name first. */
+export async function listBenchmarks(): Promise<{ id: string; report: BenchmarkReport }[]> {
+  let entries: string[];
+  try {
+    entries = await readdir(/*turbopackIgnore: true*/ LOGS_DIR);
+  } catch {
+    return [];
+  }
+  const reports = await Promise.all(
+    entries
+      .map((file) => /^benchmark-([\w-]+)\.json$/.exec(file))
+      .filter((match) => match !== null)
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(async (match) => {
+        const report = await readJson<BenchmarkReport>(match[0]);
+        return report ? { id: match[1], report } : null;
+      }),
+  );
+  return reports.filter((r) => r !== null);
 }

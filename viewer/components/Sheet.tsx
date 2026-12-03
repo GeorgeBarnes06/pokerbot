@@ -53,3 +53,13 @@ export function Stat({ label, value }: { label: string; value: React.ReactNode }
     </span>
   );
 }
+
+/** A colour key for a bot: a short line beside line charts, otherwise a dot. The
+ *  colour marks identity; the name next to it stays in ink. */
+export function Swatch({ color, line = false }: { color: string; line?: boolean }) {
+  return line ? (
+    <span aria-hidden className="inline-block h-[3px] w-4 flex-none rounded-full" style={{ background: color }} />
+  ) : (
+    <span aria-hidden className="inline-block size-2.5 flex-none rounded-full" style={{ background: color }} />
+  );
+}

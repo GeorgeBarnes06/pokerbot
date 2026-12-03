@@ -171,5 +171,48 @@ export interface MatchSummary {
   standings: Standing[];
   elapsed_ms: number;
   hands_per_second: number;
+  /** How each seat played, indexed by seat. Missing in logs written before it existed. */
+  styles?: StyleCounts[];
   hands: HandSummary[];
+}
+
+/** Counts of how a bot played (mirrors runner/src/style.rs). */
+export interface StyleCounts {
+  hands: number;
+  /** Hands where it called or raised before the flop (blinds don't count). */
+  voluntary: number;
+  preflop_raise: number;
+  saw_flop: number;
+  /** Of the hands it saw a flop in, how many reached a showdown with it. */
+  showdown: number;
+  postflop_actions: number;
+  postflop_aggressive: number;
+  faced_bet: number;
+  folded_to_bet: number;
+}
+
+/** One bot's averages in a benchmark report. */
+export interface BenchmarkBot {
+  name: string;
+  bot: string;
+  mean_bb_per_100: number;
+  /** Standard error of the mean; null with a single run. */
+  standard_error: number | null;
+  worst: number;
+  best: number;
+  average_place: number;
+  /** BB/100 in each run, in seed order. */
+  runs: number[];
+  /** How it played, summed over every run. */
+  style?: StyleCounts;
+}
+
+/** `logs/benchmark-<config>.json`, written by `runner -- <config> --seeds N`. */
+export interface BenchmarkReport {
+  config: TournamentConfig;
+  seeds: number;
+  first_seed: number;
+  hands_per_run: number;
+  /** Best average first. */
+  bots: BenchmarkBot[];
 }

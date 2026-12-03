@@ -12,7 +12,7 @@ const sourceCodePro = Source_Code_Pro({
 
 export const metadata: Metadata = {
   title: "Pokerbot Viewer",
-  description: "Replay hands from Pokerbot tournament logs",
+  description: "Compare the Pokerbot models and replay their hands",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,7 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/" className="uppercase hover:bg-warn hover:text-[#111]">
               ♠ POKERBOT VIEWER
             </Link>
-            <span className="text-muted uppercase">Match logs · hand replays</span>
+            <span className="text-muted uppercase">Bot results · hand replays</span>
           </header>
           <Divider />
           <main className="flex flex-1 flex-col gap-6 py-4">{children}</main>

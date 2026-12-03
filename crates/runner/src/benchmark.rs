@@ -4,19 +4,27 @@
 //! Usage: `cargo run --release -p runner -- configs/default.json --seeds 5`
 //!
 //! Run `k` uses seed `config.seed + k` and rotates the seating by `k` places, so no bot
-//! keeps the same neighbours every run. Matches run in parallel and write no logs.
+//! keeps the same neighbours every run. Matches run in parallel and write no hand logs;
+//! the averages go to `logs/benchmark-<config>.json` for the viewer.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 use std::thread;
 
+use serde::Serialize;
+
 use crate::config::{make_bot, TournamentConfig};
+use crate::style::{self, StyleCounts};
 use crate::tournament;
 
 /// One bot's results across every run.
 struct BotResults {
     name: String,
+    bot: String,
     bb_per_100: Vec<f64>,
     places: Vec<usize>,
+    style: StyleCounts,
 }
 
 impl BotResults {
@@ -46,7 +54,7 @@ impl BotResults {
     }
 }
 
-pub fn run(config: &TournamentConfig, seeds: u64) -> Result<(), String> {
+pub fn run(config: &TournamentConfig, config_path: &Path, seeds: u64) -> Result<(), String> {
     if !config.is_cash() {
         return Err("the benchmark needs a cash config (rebuy or reset_stacks_each_hand)".into());
     }
@@ -70,28 +78,100 @@ pub fn run(config: &TournamentConfig, seeds: u64) -> Result<(), String> {
 
     // Collect each bot's results by name (seats move between runs).
     let mut by_name: BTreeMap<String, BotResults> = BTreeMap::new();
-    for run in &standings {
+    for (run, styles) in &standings {
         for standing in run {
             let entry = by_name
                 .entry(standing.name.clone())
                 .or_insert_with(|| BotResults {
                     name: standing.name.clone(),
+                    bot: standing.bot.clone(),
                     bb_per_100: Vec::new(),
                     places: Vec::new(),
+                    style: StyleCounts::default(),
                 });
             entry.bb_per_100.push(standing.bb_per_100);
             entry.places.push(standing.place);
+            entry.style += styles[standing.seat];
         }
     }
 
     let mut results: Vec<BotResults> = by_name.into_values().collect();
     results.sort_by(|a, b| b.mean().total_cmp(&a.mean()));
     print_table(&results);
+
+    let stem = config_path.file_stem().and_then(|s| s.to_str()).unwrap_or("match");
+    let out = Path::new("logs").join(format!("benchmark-{stem}.json"));
+    write_report(&out, config, seeds, &results)?;
+    println!("results written to {}", out.display());
     Ok(())
 }
 
+/// What `logs/benchmark-<config>.json` holds (mirrored in viewer/types/log.ts).
+#[derive(Serialize)]
+struct Report<'a> {
+    config: &'a TournamentConfig,
+    seeds: u64,
+    first_seed: u64,
+    hands_per_run: u64,
+    bots: Vec<BotReport>,
+}
+
+#[derive(Serialize)]
+struct BotReport {
+    name: String,
+    bot: String,
+    mean_bb_per_100: f64,
+    /// Standard error of the mean; null with a single run.
+    standard_error: Option<f64>,
+    worst: f64,
+    best: f64,
+    average_place: f64,
+    /// BB/100 in each run, in seed order.
+    runs: Vec<f64>,
+    /// How it played, summed over every run.
+    style: StyleCounts,
+}
+
+fn write_report(
+    path: &Path,
+    config: &TournamentConfig,
+    seeds: u64,
+    results: &[BotResults],
+) -> Result<(), String> {
+    let bots = results
+        .iter()
+        .map(|r| BotReport {
+            name: r.name.clone(),
+            bot: r.bot.clone(),
+            mean_bb_per_100: r.mean(),
+            standard_error: Some(r.standard_error()).filter(|e| e.is_finite()),
+            worst: r.bb_per_100.iter().copied().fold(f64::INFINITY, f64::min),
+            best: r.bb_per_100.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            average_place: r.average_place(),
+            runs: r.bb_per_100.clone(),
+            style: r.style,
+        })
+        .collect();
+    let report = Report {
+        config,
+        seeds,
+        first_seed: config.seed,
+        hands_per_run: config.max_hands,
+        bots,
+    };
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    }
+    let json = serde_json::to_string_pretty(&report).map_err(|e| format!("encoding report: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("writing {}: {e}", path.display()))
+}
+
 /// Plays run `k`: seed `config.seed + k`, seating rotated by `k`, no equity figures.
-fn play_one(config: &TournamentConfig, k: u64) -> Result<Vec<tournament::Standing>, String> {
+/// Returns the standings and how each seat played.
+fn play_one(
+    config: &TournamentConfig,
+    k: u64,
+) -> Result<(Vec<tournament::Standing>, Vec<StyleCounts>), String> {
     let mut config = config.clone();
     config.seed += k;
     config.equity_samples = 0;
@@ -106,7 +186,8 @@ fn play_one(config: &TournamentConfig, k: u64) -> Result<Vec<tournament::Standin
         .collect::<Result<Vec<_>, _>>()?;
     let log = tournament::run(&config, &mut bots);
     println!("  seed {} done", config.seed);
-    Ok(log.standings)
+    let styles = style::count(&log.hands, config.players.len());
+    Ok((log.standings, styles))
 }
 
 fn print_table(results: &[BotResults]) {
@@ -144,8 +225,10 @@ mod tests {
     fn results(values: &[f64]) -> BotResults {
         BotResults {
             name: "X".into(),
+            bot: "x".into(),
             bb_per_100: values.to_vec(),
             places: vec![1; values.len()],
+            style: Default::default(),
         }
     }
 

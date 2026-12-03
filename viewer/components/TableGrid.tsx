@@ -22,6 +22,8 @@ interface Props {
   totalHands: number;
   featured: number;
   tableSize: number;
+  /** CSS colour of each seat's bot; winners are drawn in it. */
+  colors: string[];
   data: GridData;
   live: LiveCell;
   onPick: (hand: number) => void;
@@ -37,7 +39,7 @@ const ROWS = 7;
  * as played (who was still in, winners, board); later hands are faint, not
  * played yet. The featured hand sits inverted at a fixed spot.
  */
-export function TableGrid({ totalHands, featured, tableSize, data, live, onPick, onShownChange }: Props) {
+export function TableGrid({ totalHands, featured, tableSize, colors, data, live, onPick, onShownChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
   const [scheme, setScheme] = useState(0);
@@ -45,6 +47,7 @@ export function TableGrid({ totalHands, featured, tableSize, data, live, onPick,
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setWidth(canvas.getBoundingClientRect().width); // draw now, not only after a resize
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(canvas);
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -82,6 +85,11 @@ export function TableGrid({ totalHands, featured, tableSize, data, live, onPick,
     const ink = css.getPropertyValue("--ink").trim() || "#111";
     const paper = css.getPropertyValue("--paper").trim() || "#fff";
     const faint = css.getPropertyValue("--faint").trim() || "#ccc";
+    // Canvas can't read var(...), so look each seat's colour up once.
+    const seatColors = colors.map((c) => {
+      const name = /^var\((--[\w-]+)\)$/.exec(c)?.[1];
+      return (name ? css.getPropertyValue(name).trim() : c) || ink;
+    });
 
     for (let i = 0; i < cols * ROWS; i++) {
       const hand = firstHand + i;
@@ -117,9 +125,11 @@ export function TableGrid({ totalHands, featured, tableSize, data, live, onPick,
         const radius = won ? 3 : active ? 1.7 : 0;
         if (!radius) continue;
         const angle = seatAngle(seat, tableSize);
+        ctx.fillStyle = won ? seatColors[seat] : color;
         ctx.beginPath();
         ctx.arc(x + Math.cos(angle) * rx, y + Math.sin(angle) * ry, radius, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = color;
       }
       if (cell.boardCards) {
         const boardWidth = cell.boardCards * 3 - 1;
@@ -128,7 +138,7 @@ export function TableGrid({ totalHands, featured, tableSize, data, live, onPick,
         }
       }
     }
-  }, [width, cols, offsetX, firstHand, featured, totalHands, tableSize, data, live, scheme]);
+  }, [width, cols, offsetX, firstHand, featured, totalHands, tableSize, colors, data, live, scheme]);
 
   const pick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
