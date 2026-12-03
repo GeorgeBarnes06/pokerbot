@@ -173,3 +173,27 @@ export interface MatchSummary {
   hands_per_second: number;
   hands: HandSummary[];
 }
+
+/** One bot's averages in a benchmark report. */
+export interface BenchmarkBot {
+  name: string;
+  bot: string;
+  mean_bb_per_100: number;
+  /** Standard error of the mean; null with a single run. */
+  standard_error: number | null;
+  worst: number;
+  best: number;
+  average_place: number;
+  /** BB/100 in each run, in seed order. */
+  runs: number[];
+}
+
+/** `logs/benchmark-<config>.json`, written by `runner -- <config> --seeds N`. */
+export interface BenchmarkReport {
+  config: TournamentConfig;
+  seeds: number;
+  first_seed: number;
+  hands_per_run: number;
+  /** Best average first. */
+  bots: BenchmarkBot[];
+}

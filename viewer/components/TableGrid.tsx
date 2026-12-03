@@ -45,6 +45,7 @@ export function TableGrid({ totalHands, featured, tableSize, data, live, onPick,
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setWidth(canvas.getBoundingClientRect().width); // draw now, not only after a resize
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(canvas);
     const media = window.matchMedia("(prefers-color-scheme: dark)");

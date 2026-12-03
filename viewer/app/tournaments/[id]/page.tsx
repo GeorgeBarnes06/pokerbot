@@ -3,11 +3,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { LiveTables } from "@/components/LiveTables";
-import { BracketLink, Divider, Exhibit, Stat } from "@/components/Sheet";
+import { NetChart } from "@/components/NetChart";
+import { BracketLink, Divider, Exhibit, Stat, Swatch } from "@/components/Sheet";
+import { botInfo } from "@/lib/bots";
 import { chips, signedChips } from "@/lib/format";
 import { gridData } from "@/lib/grid";
 import { loadHand, loadSummary } from "@/lib/logs";
-import type { MatchSummary } from "@/types/log";
+import { netSeries, seatStats, type SeatStats } from "@/lib/stats";
+import type { MatchSummary, Standing } from "@/types/log";
 
 const HANDS_PER_PAGE = 100;
 
@@ -60,7 +63,30 @@ async function Match({ id, page }: { id: string; page: number }) {
 
       <Divider />
 
-      <Exhibit label="A" title="Live tables">
+      <Exhibit
+        label="A"
+        title={cash ? "Leaderboard" : "Final standings"}
+        aside={cash ? "ranked by net chips" : "ranked by finish"}
+      >
+        <Standings summary={summary} id={id} />
+      </Exhibit>
+
+      {cash && (
+        <>
+          <Divider />
+          <Exhibit label="B" title="Net result over the match" aside="hover for exact figures">
+            <NetChart data={netSeries(summary)} />
+            <p className="text-muted">
+              EACH LINE IS ONE BOT&apos;S RUNNING TOTAL IN BIG BLINDS. A STEADY CLIMB IS SKILL; ONE BIG JUMP IS
+              OFTEN A SINGLE LUCKY POT. ONE MATCH IS NOISY: COMPARE BOTS ON THE HOME PAGE&apos;S BENCHMARK.
+            </p>
+          </Exhibit>
+        </>
+      )}
+
+      <Divider />
+
+      <Exhibit label={cash ? "C" : "B"} title="Live tables">
         <LiveTables
           matchId={id}
           totalHands={summary.hands.length}
@@ -76,17 +102,7 @@ async function Match({ id, page }: { id: string; page: number }) {
 
       <Divider />
 
-      <Exhibit
-        label="B"
-        title={cash ? "Leaderboard" : "Final standings"}
-        aside={cash ? "ranked by net chips" : "ranked by finish"}
-      >
-        <Standings summary={summary} id={id} />
-      </Exhibit>
-
-      <Divider />
-
-      <Exhibit label="C" title="Every hand" aside={`${chips(summary.hands.length)} hands`}>
+      <Exhibit label={cash ? "D" : "C"} title="Every hand" aside={`${chips(summary.hands.length)} hands`}>
         <HandTable summary={summary} id={id} page={page} />
       </Exhibit>
     </>
@@ -94,72 +110,132 @@ async function Match({ id, page }: { id: string; page: number }) {
 }
 
 function Standings({ summary, id }: { summary: MatchSummary; id: string }) {
-  const rebuy = summary.config.rebuy || summary.config.reset_stacks_each_hand;
+  const cash = summary.config.rebuy || summary.config.reset_stacks_each_hand;
+  const stats = new Map(seatStats(summary).map((s) => [s.seat, s]));
+  const bigBlind = summary.config.blind_levels[0].big;
+  const widest = Math.max(1, ...summary.standings.map((s) => Math.abs(s.bb_per_100)));
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left">
-        <thead className="text-muted">
-          <tr>
-            <th className="pr-6 font-normal">#</th>
-            <th className="pr-6 font-normal">PLAYER</th>
-            <th className="pr-6 font-normal">BOT</th>
-            {rebuy ? (
-              <>
-                <th className="pr-6 text-right font-normal">NET CHIPS</th>
-                <th className="pr-6 text-right font-normal">BB/100</th>
-                <th className="text-right font-normal">REBUYS</th>
-              </>
-            ) : (
-              <>
-                <th className="pr-6 text-right font-normal">CHIPS</th>
-                <th className="text-right font-normal">OUT ON HAND</th>
-              </>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {summary.standings.map((s) => (
-            <tr key={s.seat} className={s.place === 1 ? "bg-warn text-[#111]" : ""}>
-              <td className="pr-6 tabular-nums">{s.place}</td>
-              <td className="pr-6 uppercase">{s.name}</td>
-              <td className="pr-6">{s.bot}</td>
-              {rebuy ? (
+    <div className="flex flex-col gap-2">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left whitespace-nowrap">
+          <thead className="text-muted">
+            <tr>
+              <th className="pr-4 font-normal">#</th>
+              <th className="pr-6 font-normal">BOT</th>
+              {cash ? (
                 <>
-                  <td
-                    className={`pr-6 text-right tabular-nums ${
-                      s.place === 1 ? "" : s.net_chips < 0 ? "text-red" : "text-green"
-                    }`}
-                  >
-                    {signedChips(s.net_chips)}
-                  </td>
-                  <td className="pr-6 text-right tabular-nums">
-                    {s.bb_per_100 >= 0 ? "+" : "−"}
-                    {Math.abs(s.bb_per_100).toFixed(1)}
-                  </td>
-                  <td className="text-right tabular-nums">{s.rebuys}</td>
+                  <th className="pr-4 text-right font-normal">BB/100</th>
+                  <th className="pr-6 font-normal">
+                    <span className="sr-only">BB/100 bar</span>
+                  </th>
+                  <th className="pr-6 text-right font-normal">NET CHIPS</th>
+                  <th className="pr-6 text-right font-normal">REBUYS</th>
+                  <th className="pr-6 text-right font-normal" title="Share of showdowns reached that it won">
+                    SHOWDOWNS WON
+                  </th>
+                  <th className="text-right font-normal" title="Largest single-hand win and loss, in big blinds">
+                    BEST / WORST HAND
+                  </th>
                 </>
               ) : (
                 <>
-                  <td className="pr-6 text-right tabular-nums">{chips(s.final_stack)}</td>
-                  <td className="text-right tabular-nums">
-                    {s.busted_on_hand === null ? (
-                      "—"
-                    ) : (
-                      <Link
-                        href={`/tournaments/${id}/hands/${s.busted_on_hand}`}
-                        className="hover:bg-warn hover:text-[#111]"
-                      >
-                        [{s.busted_on_hand}]
-                      </Link>
-                    )}
-                  </td>
+                  <th className="pr-6 text-right font-normal">CHIPS</th>
+                  <th className="text-right font-normal">OUT ON HAND</th>
                 </>
               )}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {summary.standings.map((s) => (
+              <tr key={s.seat} className="border-t border-faint">
+                <td className="pr-4 tabular-nums">{s.place}</td>
+                <td className="pr-6 whitespace-nowrap uppercase">
+                  <span className="flex items-center gap-2">
+                    <Swatch color={botInfo(s.bot).color} />
+                    {s.name}
+                  </span>
+                </td>
+                {cash ? (
+                  <CashColumns standing={s} stats={stats.get(s.seat)} widest={widest} bigBlind={bigBlind} />
+                ) : (
+                  <>
+                    <td className="pr-6 text-right tabular-nums">{chips(s.final_stack)}</td>
+                    <td className="text-right tabular-nums">
+                      {s.busted_on_hand === null ? (
+                        "—"
+                      ) : (
+                        <Link
+                          href={`/tournaments/${id}/hands/${s.busted_on_hand}`}
+                          className="hover:bg-warn hover:text-[#111]"
+                        >
+                          [{s.busted_on_hand}]
+                        </Link>
+                      )}
+                    </td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {cash && (
+        <p className="text-muted">
+          BB/100: BIG BLINDS WON PER 100 HANDS, THE MAIN SCORE. ABOVE ZERO MAKES MONEY. REBUYS: TIMES IT WENT
+          BROKE AND WAS TOPPED UP.
+        </p>
+      )}
     </div>
+  );
+}
+
+function CashColumns({
+  standing: s,
+  stats,
+  widest,
+  bigBlind,
+}: {
+  standing: Standing;
+  stats: SeatStats | undefined;
+  widest: number;
+  bigBlind: number;
+}) {
+  const share = Math.abs(s.bb_per_100) / widest; // 0–1 of half the bar track
+  const showdownRate = stats && stats.showdowns > 0 ? stats.showdownsWon / stats.showdowns : null;
+  return (
+    <>
+      <td className="pr-4 text-right tabular-nums">
+        {s.bb_per_100 > 0 ? "+" : s.bb_per_100 < 0 ? "−" : ""}
+        {Math.abs(s.bb_per_100).toFixed(1)}
+      </td>
+      <td className="pr-6">
+        {/* Bars grow left (losing) or right (winning) from a centre line at zero. */}
+        <span aria-hidden className="relative block h-3 w-[18ch]">
+          <span className="absolute inset-y-[-3px] left-1/2 w-px bg-gutter" />
+          <span
+            className={`absolute inset-y-0 ${s.bb_per_100 >= 0 ? "left-1/2 rounded-r" : "right-1/2 rounded-l"}`}
+            style={{ width: `${share * 50}%`, background: botInfo(s.bot).color }}
+          />
+        </span>
+      </td>
+      <td className="pr-6 text-right tabular-nums">{signedChips(s.net_chips)}</td>
+      <td className="pr-6 text-right tabular-nums">{s.rebuys}</td>
+      <td className="pr-6 text-right tabular-nums">
+        {showdownRate === null ? "—" : `${Math.round(showdownRate * 100)}%`}
+        {stats && <span className="text-muted"> of {chips(stats.showdowns)}</span>}
+      </td>
+      <td className="text-right whitespace-nowrap tabular-nums">
+        {stats ? (
+          <>
+            +{chips(Math.round(stats.biggestWin / bigBlind))}
+            <span className="text-muted"> / </span>−{chips(Math.round(-stats.biggestLoss / bigBlind))} BB
+          </>
+        ) : (
+          "—"
+        )}
+      </td>
+    </>
   );
 }
 
