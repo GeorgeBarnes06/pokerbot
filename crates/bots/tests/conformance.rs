@@ -4,7 +4,7 @@
 //! - decisions within `DECISION_BUDGET` (checked in release builds only:
 //!   `cargo test --release -p bots`).
 
-use bots::{create, Bot, DECISION_BUDGET, MODELS};
+use bots::{create, Bot, CHALLENGERS, DECISION_BUDGET, MODELS};
 use engine::hand::Decision;
 use engine::log::HandLog;
 use engine::state::{Blinds, GameState, Player, PlayerStatus};
@@ -97,7 +97,7 @@ fn all_eight_models_play_a_full_table_legally() {
 
 #[test]
 fn each_model_plays_heads_up_legally() {
-    for (name, _) in MODELS {
+    for &(name, _) in MODELS.iter().chain(&CHALLENGERS) {
         let names = [name, "check_call"];
         let logs = play(&names, 200);
 
@@ -109,7 +109,7 @@ fn each_model_plays_heads_up_legally() {
 #[test]
 fn each_model_handles_short_stacks_and_all_ins() {
     // Tiny stacks force all-ins, side pots, and players with no legal raise.
-    for (name, _) in MODELS {
+    for &(name, _) in MODELS.iter().chain(&CHALLENGERS) {
         let names = [name, "check_call", name];
         let mut bots: Vec<Box<dyn Bot>> = names.iter().map(|n| create(n, 1).unwrap()).collect();
         let players = names
@@ -129,7 +129,7 @@ fn each_model_handles_short_stacks_and_all_ins() {
 
 #[test]
 fn every_model_name_is_registered() {
-    for (name, _) in MODELS {
+    for &(name, _) in MODELS.iter().chain(&CHALLENGERS) {
         assert!(
             create(name, 0).is_some(),
             "{name} missing from bots::create"

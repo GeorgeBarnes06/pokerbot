@@ -15,6 +15,7 @@ pub mod cfr7;
 pub mod foldbot;
 pub mod gto_lite;
 pub mod monte;
+pub mod my_bot;
 pub mod nash;
 pub mod riverrat;
 pub mod tilt;
@@ -49,6 +50,10 @@ pub const MODELS: [(&str, &str); 8] = [
     ("bayes", "BAYES"),
 ];
 
+/// Bots written to take on the eight models, as `(config name, display name)`. Tested
+/// like the models, but not part of the default table.
+pub const CHALLENGERS: [(&str, &str); 1] = [("my_bot", "MY-BOT")];
+
 /// Builds the bot a config names. `seed` makes any randomness in the bot
 /// repeatable, so a match replays exactly.
 pub fn create(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
@@ -61,6 +66,7 @@ pub fn create(name: &str, seed: u64) -> Option<Box<dyn Bot>> {
         "riverrat" => Box::new(riverrat::RiverRat::new(seed)),
         "foldbot" => Box::new(foldbot::FoldBot::new(seed)),
         "bayes" => Box::new(bayes::Bayes::new(seed)),
+        "my_bot" => Box::new(my_bot::MyBot::new(seed)),
         "check_call" => Box::new(CheckCall),
         _ => return None,
     };

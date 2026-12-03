@@ -1,0 +1,21 @@
+{
+  "seed": 1,
+  "starting_stack": 10000,
+  "hands_per_level": 10000,
+  "blind_levels": [
+    { "small": 50, "big": 100, "ante": 0 }
+  ],
+  "max_hands": 10000,
+  "rebuy": true,
+  "equity_samples": 0,
+  "players": [
+    { "name": "MY-BOT", "bot": "my_bot" },
+    { "name": "CFR-7", "bot": "cfr7" },
+    { "name": "NASH", "bot": "nash" },
+    { "name": "TILT", "bot": "tilt" },
+    { "name": "GTO-LITE", "bot": "gto_lite" },
+    { "name": "RIVERRAT", "bot": "riverrat" },
+    { "name": "FOLDBOT", "bot": "foldbot" },
+    { "name": "BAYES", "bot": "bayes" }
+  ]
+}

@@ -88,7 +88,11 @@ impl TournamentConfig {
 /// Builds the bot named in a config file.
 pub fn make_bot(kind: &str, seed: u64) -> Result<Box<dyn Bot>, String> {
     bots::create(kind, seed).ok_or_else(|| {
-        let known: Vec<&str> = bots::MODELS.iter().map(|(name, _)| *name).collect();
+        let known: Vec<&str> = bots::MODELS
+            .iter()
+            .chain(&bots::CHALLENGERS)
+            .map(|(name, _)| *name)
+            .collect();
         format!("unknown bot {kind:?} (known: {}, check_call)", known.join(", "))
     })
 }
