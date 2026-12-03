@@ -1,10 +1,13 @@
 //! Runs a match from a config file and writes its log to `logs/<config>-<seed>/`.
 //!
 //! Usage: `cargo run -p runner -- [config.json]` (defaults to `configs/default.json`).
+//! Add `--seeds N` to play the config over N seeds and average the results instead
+//! (see `benchmark`); that writes no logs.
 //!
 //! The log folder holds `summary.json` (config, standings, one line per hand) and
 //! `hands/<n>.json` with every hand in full, so the viewer never loads the whole match.
 
+mod benchmark;
 mod config;
 mod tournament;
 
@@ -17,11 +20,12 @@ use serde::Serialize;
 use tournament::TournamentLog;
 
 fn main() -> ExitCode {
-    let path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "configs/default.json".into());
+    let result = parse_args().and_then(|(path, seeds)| match seeds {
+        Some(seeds) => load(&path).and_then(|config| benchmark::run(&config, seeds)),
+        None => run(&path),
+    });
 
-    match run(Path::new(&path)) {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
@@ -30,10 +34,37 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(config_path: &Path) -> Result<(), String> {
+/// The config path (default `configs/default.json`) and `--seeds N`, if given.
+fn parse_args() -> Result<(PathBuf, Option<u64>), String> {
+    let mut path = None;
+    let mut seeds = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--seeds" {
+            let n = args.next().ok_or("--seeds needs a number")?;
+            let n: u64 = n.parse().map_err(|_| format!("--seeds: not a number: {n}"))?;
+            if n == 0 {
+                return Err("--seeds must be at least 1".into());
+            }
+            seeds = Some(n);
+        } else if path.is_none() {
+            path = Some(PathBuf::from(arg));
+        } else {
+            return Err(format!("unexpected argument: {arg}"));
+        }
+    }
+    let path = path.unwrap_or_else(|| PathBuf::from("configs/default.json"));
+    Ok((path, seeds))
+}
+
+fn load(config_path: &Path) -> Result<TournamentConfig, String> {
     let text = fs::read_to_string(config_path)
         .map_err(|e| format!("reading {}: {e}", config_path.display()))?;
-    let config = TournamentConfig::from_json(&text)?;
+    TournamentConfig::from_json(&text)
+}
+
+fn run(config_path: &Path) -> Result<(), String> {
+    let config = load(config_path)?;
 
     let mut bots = config
         .players

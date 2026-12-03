@@ -12,6 +12,7 @@ ranked by net chips and big blinds per 100 hands.
 ```bash
 cargo run --release -p runner                         # 8-bot match -> logs/default-1/
 cargo run --release -p runner -- configs/duel.json    # heads-up duel -> logs/duel-1/
+cargo run --release -p runner -- configs/default.json --seeds 5   # average over 5 seeds, no logs
 cd viewer && npm install && npm run dev               # http://localhost:3000
 ```
 
@@ -52,22 +53,26 @@ viewer/     Next.js app: live tables, leaderboard, hand replays
 
 ### Results
 
-Two 10,000-hand matches at the 8-bot table (`configs/default.json`), differing only
-in the seed:
+One match is mostly luck, so compare bots with the benchmark: `--seeds N` plays the
+config N times (seed `seed + k`, seating rotated by `k`), in parallel, and prints each
+bot's average BB/100 with its standard error. Five seeds take about 80 seconds.
 
-| Bot | Seed 1: BB/100 | Seed 2: BB/100 |
-|---|---|---|
-| GTO-LITE | **+53.3** (1st) | +2.9 (4th) |
-| CFR-7 | +31.8 (2nd) | −44.7 (8th) |
-| TILT | +4.6 (3rd) | −5.4 (5th) |
-| FOLDBOT | −1.3 (4th) | **+56.4** (1st) |
-| NASH | −4.8 (5th) | +32.0 (2nd) |
-| BAYES | −6.2 (6th) | −7.3 (6th) |
-| RIVERRAT | −36.4 (7th) | +8.2 (3rd) |
-| MONTE | −41.0 (8th) | −42.0 (7th) |
+`configs/default.json --seeds 5` (10,000 hands each):
 
-The order swings a lot between seeds, so a single match says little; only MONTE's
-loss is consistent. Against `check_call` heads-up, every bot wins.
+| Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
+|---|---|---|---|---|---|
+| CFR-7 | +61.8 | 29.8 | −1.5 | +149.5 | 2.0 |
+| GTO-LITE | +27.2 | 17.4 | −15.9 | +79.4 | 2.8 |
+| BAYES | +26.7 | 24.4 | −7.1 | +119.9 | 3.6 |
+| FOLDBOT | +0.9 | 4.4 | −6.2 | +18.3 | 3.8 |
+| NASH | −3.1 | 8.7 | −15.9 | +30.5 | 4.8 |
+| TILT | −6.6 | 6.4 | −25.0 | +10.4 | 4.6 |
+| RIVERRAT | −29.0 | 5.7 | −42.9 | −10.9 | 6.4 |
+| MONTE | −77.9 | 12.2 | −113.7 | −41.0 | 8.0 |
+
+Only the ends are clear so far: MONTE and RIVERRAT lose in every run. The top three
+are within each other's errors, so more seeds are needed to separate them. Against
+`check_call` heads-up, every bot wins.
 
 The design guide, rules every bot must follow (legal moves, seeded randomness,
 100 ms per decision) and the figure-to-data map are in

@@ -1,0 +1,164 @@
+//! Plays the same table over several seeds and averages each bot's result, because one
+//! match is mostly luck: changing only the seed can reshuffle the whole order.
+//!
+//! Usage: `cargo run --release -p runner -- configs/default.json --seeds 5`
+//!
+//! Run `k` uses seed `config.seed + k` and rotates the seating by `k` places, so no bot
+//! keeps the same neighbours every run. Matches run in parallel and write no logs.
+
+use std::collections::BTreeMap;
+use std::thread;
+
+use crate::config::{make_bot, TournamentConfig};
+use crate::tournament;
+
+/// One bot's results across every run.
+struct BotResults {
+    name: String,
+    bb_per_100: Vec<f64>,
+    places: Vec<usize>,
+}
+
+impl BotResults {
+    fn mean(&self) -> f64 {
+        self.bb_per_100.iter().sum::<f64>() / self.bb_per_100.len() as f64
+    }
+
+    /// Standard error of the mean: how far the average could be off from luck alone.
+    /// About two of these either side of the mean covers the true value 95% of the time.
+    fn standard_error(&self) -> f64 {
+        let n = self.bb_per_100.len() as f64;
+        if n < 2.0 {
+            return f64::NAN;
+        }
+        let mean = self.mean();
+        let variance = self
+            .bb_per_100
+            .iter()
+            .map(|x| (x - mean).powi(2))
+            .sum::<f64>()
+            / (n - 1.0);
+        (variance / n).sqrt()
+    }
+
+    fn average_place(&self) -> f64 {
+        self.places.iter().sum::<usize>() as f64 / self.places.len() as f64
+    }
+}
+
+pub fn run(config: &TournamentConfig, seeds: u64) -> Result<(), String> {
+    if !config.is_cash() {
+        return Err("the benchmark needs a cash config (rebuy or reset_stacks_each_hand)".into());
+    }
+    println!(
+        "benchmark: {seeds} runs of {} hands, seeds {}..={}",
+        config.max_hands,
+        config.seed,
+        config.seed + seeds - 1
+    );
+
+    // Every run in its own thread: matches don't share anything.
+    let standings = thread::scope(|scope| {
+        let handles: Vec<_> = (0..seeds)
+            .map(|k| scope.spawn(move || play_one(config, k)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("a benchmark run panicked"))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+
+    // Collect each bot's results by name (seats move between runs).
+    let mut by_name: BTreeMap<String, BotResults> = BTreeMap::new();
+    for run in &standings {
+        for standing in run {
+            let entry = by_name
+                .entry(standing.name.clone())
+                .or_insert_with(|| BotResults {
+                    name: standing.name.clone(),
+                    bb_per_100: Vec::new(),
+                    places: Vec::new(),
+                });
+            entry.bb_per_100.push(standing.bb_per_100);
+            entry.places.push(standing.place);
+        }
+    }
+
+    let mut results: Vec<BotResults> = by_name.into_values().collect();
+    results.sort_by(|a, b| b.mean().total_cmp(&a.mean()));
+    print_table(&results);
+    Ok(())
+}
+
+/// Plays run `k`: seed `config.seed + k`, seating rotated by `k`, no equity figures.
+fn play_one(config: &TournamentConfig, k: u64) -> Result<Vec<tournament::Standing>, String> {
+    let mut config = config.clone();
+    config.seed += k;
+    config.equity_samples = 0;
+    let shift = k as usize % config.players.len();
+    config.players.rotate_left(shift);
+
+    let mut bots = config
+        .players
+        .iter()
+        .enumerate()
+        .map(|(seat, p)| make_bot(&p.bot, config.bot_seed(seat)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let log = tournament::run(&config, &mut bots);
+    println!("  seed {} done", config.seed);
+    Ok(log.standings)
+}
+
+fn print_table(results: &[BotResults]) {
+    println!();
+    println!(
+        "{:<10} {:>10} {:>8} {:>9} {:>9} {:>7}",
+        "bot", "BB/100", "± error", "worst", "best", "place"
+    );
+    for bot in results {
+        let worst = bot.bb_per_100.iter().copied().fold(f64::INFINITY, f64::min);
+        let best = bot
+            .bb_per_100
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        println!(
+            "{:<10} {:>+10.1} {:>8.1} {:>+9.1} {:>+9.1} {:>7.1}",
+            bot.name,
+            bot.mean(),
+            bot.standard_error(),
+            worst,
+            best,
+            bot.average_place()
+        );
+    }
+    println!();
+    println!("± error: standard error of the mean. Two bots whose averages are closer than");
+    println!("about twice their errors can't be told apart yet: add more seeds.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BotResults;
+
+    fn results(values: &[f64]) -> BotResults {
+        BotResults {
+            name: "X".into(),
+            bb_per_100: values.to_vec(),
+            places: vec![1; values.len()],
+        }
+    }
+
+    #[test]
+    fn mean_and_error() {
+        let bot = results(&[10.0, 20.0, 30.0, 40.0]);
+        assert_eq!(bot.mean(), 25.0);
+        // Sample standard deviation 12.91, over sqrt(4).
+        assert!((bot.standard_error() - 6.455).abs() < 0.01);
+    }
+
+    #[test]
+    fn one_run_has_no_error() {
+        assert!(results(&[5.0]).standard_error().is_nan());
+    }
+}
