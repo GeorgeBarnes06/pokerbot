@@ -9,6 +9,7 @@
 
 mod benchmark;
 mod config;
+mod style;
 mod tournament;
 
 use std::fs;

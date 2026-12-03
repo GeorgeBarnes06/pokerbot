@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { BenchmarkChart } from "@/components/BenchmarkChart";
+import { PlayingStyles } from "@/components/PlayingStyles";
 import { Divider, Exhibit, Swatch } from "@/components/Sheet";
 import { botInfo, MODELS } from "@/lib/bots";
 import { chips } from "@/lib/format";
@@ -18,13 +19,17 @@ export default function Home() {
 
       <Divider />
 
-      <Exhibit label="B" title="The bots" aside="each keeps its colour on every page">
+      <Suspense fallback={null}>
+        <Styles />
+      </Suspense>
+
+      <Exhibit label="C" title="The bots" aside="each keeps its colour on every page">
         <BotKey />
       </Exhibit>
 
       <Divider />
 
-      <Exhibit label="C" title="Match logs" aside="one match each: replays and hand-by-hand detail">
+      <Exhibit label="D" title="Match logs" aside="one match each: replays and hand-by-hand detail">
         <Suspense fallback={<p className="text-muted">LOADING LOGS…</p>}>
           <MatchList />
         </Suspense>
@@ -64,6 +69,27 @@ async function Benchmarks() {
         </section>
       ))}
     </div>
+  );
+}
+
+/** How each bot plays, from the first benchmark that recorded it (many hands, every seat). */
+async function Styles() {
+  const benchmarks = await listBenchmarks();
+  const found = benchmarks.find(({ report }) => report.bots.every((b) => b.style));
+  if (!found) return null;
+  const { id, report } = found;
+  const rows = report.bots.map((b) => ({ name: b.name, bot: b.bot, counts: b.style! }));
+  return (
+    <>
+      <Exhibit
+        label="B"
+        title="How they play"
+        aside={`${id} benchmark · ${chips(report.seeds * report.hands_per_run)} hands each`}
+      >
+        <PlayingStyles rows={rows} />
+      </Exhibit>
+      <Divider />
+    </>
   );
 }
 

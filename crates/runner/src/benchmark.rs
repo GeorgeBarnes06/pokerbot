@@ -15,6 +15,7 @@ use std::thread;
 use serde::Serialize;
 
 use crate::config::{make_bot, TournamentConfig};
+use crate::style::{self, StyleCounts};
 use crate::tournament;
 
 /// One bot's results across every run.
@@ -23,6 +24,7 @@ struct BotResults {
     bot: String,
     bb_per_100: Vec<f64>,
     places: Vec<usize>,
+    style: StyleCounts,
 }
 
 impl BotResults {
@@ -76,7 +78,7 @@ pub fn run(config: &TournamentConfig, config_path: &Path, seeds: u64) -> Result<
 
     // Collect each bot's results by name (seats move between runs).
     let mut by_name: BTreeMap<String, BotResults> = BTreeMap::new();
-    for run in &standings {
+    for (run, styles) in &standings {
         for standing in run {
             let entry = by_name
                 .entry(standing.name.clone())
@@ -85,9 +87,11 @@ pub fn run(config: &TournamentConfig, config_path: &Path, seeds: u64) -> Result<
                     bot: standing.bot.clone(),
                     bb_per_100: Vec::new(),
                     places: Vec::new(),
+                    style: StyleCounts::default(),
                 });
             entry.bb_per_100.push(standing.bb_per_100);
             entry.places.push(standing.place);
+            entry.style += styles[standing.seat];
         }
     }
 
@@ -124,6 +128,8 @@ struct BotReport {
     average_place: f64,
     /// BB/100 in each run, in seed order.
     runs: Vec<f64>,
+    /// How it played, summed over every run.
+    style: StyleCounts,
 }
 
 fn write_report(
@@ -143,6 +149,7 @@ fn write_report(
             best: r.bb_per_100.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             average_place: r.average_place(),
             runs: r.bb_per_100.clone(),
+            style: r.style,
         })
         .collect();
     let report = Report {
@@ -160,7 +167,11 @@ fn write_report(
 }
 
 /// Plays run `k`: seed `config.seed + k`, seating rotated by `k`, no equity figures.
-fn play_one(config: &TournamentConfig, k: u64) -> Result<Vec<tournament::Standing>, String> {
+/// Returns the standings and how each seat played.
+fn play_one(
+    config: &TournamentConfig,
+    k: u64,
+) -> Result<(Vec<tournament::Standing>, Vec<StyleCounts>), String> {
     let mut config = config.clone();
     config.seed += k;
     config.equity_samples = 0;
@@ -175,7 +186,8 @@ fn play_one(config: &TournamentConfig, k: u64) -> Result<Vec<tournament::Standin
         .collect::<Result<Vec<_>, _>>()?;
     let log = tournament::run(&config, &mut bots);
     println!("  seed {} done", config.seed);
-    Ok(log.standings)
+    let styles = style::count(&log.hands, config.players.len());
+    Ok((log.standings, styles))
 }
 
 fn print_table(results: &[BotResults]) {
@@ -216,6 +228,7 @@ mod tests {
             bot: "x".into(),
             bb_per_100: values.to_vec(),
             places: vec![1; values.len()],
+            style: Default::default(),
         }
     }
 

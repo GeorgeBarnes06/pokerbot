@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { LiveTables } from "@/components/LiveTables";
 import { NetChart } from "@/components/NetChart";
+import { PlayingStyles } from "@/components/PlayingStyles";
 import { BracketLink, Divider, Exhibit, Stat, Swatch } from "@/components/Sheet";
 import { botInfo } from "@/lib/bots";
 import { chips, signedChips } from "@/lib/format";
@@ -33,6 +34,10 @@ async function Match({ id, page }: { id: string; page: number }) {
   const cash = config.rebuy || config.reset_stacks_each_hand;
   const fixedBlinds = config.blind_levels.length === 1;
   const showdowns = summary.hands.filter((h) => h.showdown).length;
+  const styles = summary.styles;
+  // Sections are lettered in order; some only appear for some matches.
+  let letter = 0;
+  const next = () => String.fromCharCode(65 + letter++);
 
   return (
     <>
@@ -64,17 +69,28 @@ async function Match({ id, page }: { id: string; page: number }) {
       <Divider />
 
       <Exhibit
-        label="A"
+        label={next()}
         title={cash ? "Leaderboard" : "Final standings"}
         aside={cash ? "ranked by net chips" : "ranked by finish"}
       >
         <Standings summary={summary} id={id} />
       </Exhibit>
 
+      {styles && styles.length === config.players.length && (
+        <>
+          <Divider />
+          <Exhibit label={next()} title="How each bot played" aside="hover a dot for its figures">
+            <PlayingStyles
+              rows={summary.standings.map((s) => ({ name: s.name, bot: s.bot, counts: styles[s.seat] }))}
+            />
+          </Exhibit>
+        </>
+      )}
+
       {cash && (
         <>
           <Divider />
-          <Exhibit label="B" title="Net result over the match" aside="hover for exact figures">
+          <Exhibit label={next()} title="Net result over the match" aside="hover for exact figures">
             <NetChart data={netSeries(summary)} />
             <p className="text-muted">
               EACH LINE IS ONE BOT&apos;S RUNNING TOTAL IN BIG BLINDS. A STEADY CLIMB IS SKILL; ONE BIG JUMP IS
@@ -86,7 +102,7 @@ async function Match({ id, page }: { id: string; page: number }) {
 
       <Divider />
 
-      <Exhibit label={cash ? "C" : "B"} title="Live tables">
+      <Exhibit label={next()} title="Live tables">
         <LiveTables
           matchId={id}
           totalHands={summary.hands.length}
@@ -103,7 +119,7 @@ async function Match({ id, page }: { id: string; page: number }) {
 
       <Divider />
 
-      <Exhibit label={cash ? "D" : "C"} title="Every hand" aside={`${chips(summary.hands.length)} hands`}>
+      <Exhibit label={next()} title="Every hand" aside={`${chips(summary.hands.length)} hands`}>
         <HandTable summary={summary} id={id} page={page} />
       </Exhibit>
     </>
