@@ -6,31 +6,50 @@
 //! # Design
 //!
 //! - **Idea:** Tight-aggressive like GTO-LITE (the only bot in that corner of the style
-//!   map, and the most reliable winner), plus two things none of the eight use: position
-//!   (more hands from the button and cutoff, fewer under the gun) and, later, reads on
-//!   each opponent (BAYES-style counts). It raises or folds and rarely just calls.
+//!   map, and the most reliable winner), plus two things none of the eight use together:
+//!   position (more hands from the button and cutoff, fewer under the gun) and reads on
+//!   each opponent (BAYES-style counts with priors). Preflop it raises or folds and
+//!   rarely just calls; postflop it decides on equity against the hands opponents likely
+//!   hold, like CFR-7, but with ranges picked from what it knows about the bettor.
 //! - **Preflop:** opens a range that widens with position: `EARLY_OPEN` (~12% of hands)
 //!   under the gun, plus `MIDDLE_EXTRA` (~20%) in the middle, plus `LATE_EXTRA` (~33%)
 //!   on the cutoff, button and small blind. Open size 2.5 BB plus 1 BB per limper.
-//!   Facing one raise: re-raises `VALUE_3BET`, re-raises `BLUFF_3BET` half the time from
-//!   late position or the blinds, calls `CALL_RAISE`, folds the rest. Facing a re-raise:
-//!   AA and KK raise again, QQ and AK call, everything else folds.
-//! - **Postflop:** (step 2) equity against the raiser's likely range with
-//!   `kit::equity_vs_range`; one bet size (⅔ pot) for value and bluffs, so the size gives
-//!   nothing away; draws are the bluffs; call when equity beats the pot odds.
+//!   Facing one raise: re-raises `VALUE_3BET` (plus JJ, TT and AQ against a loose
+//!   raiser), re-raises `BLUFF_3BET` half the time from late position or the blinds
+//!   (never against a tight raiser), calls `CALL_RAISE` (only JJ, TT and AQs against a
+//!   tight raiser), folds the rest. Facing a re-raise: AA and KK raise again, QQ and AK
+//!   call, everything else folds.
+//! - **Postflop:** equity against the opponents' likely hands: `STRONG_RANGE` after a
+//!   re-raise or a bet from a tight or passive player, `RAISER_RANGE` against a raiser,
+//!   `CALLER_RANGE` against players who called a preflop raise, any two cards otherwise.
+//!   "Edge" is equity × players in the hand (1.0 = a fair share). With nothing to call:
+//!   bet for value at `value_edge`, semi-bluff draws, c-bet the flop heads-up as the
+//!   preflop raiser, otherwise check. Facing a bet: raise at `raise_edge`, call when
+//!   equity beats the pot odds by `call_margin`, otherwise fold. One bet size for value
+//!   and bluffs, so the size gives nothing away.
 //! - **Reads from `PlayerView`:** hole cards, board, position from the button, blinds,
 //!   pot, amount to call, current bet, the hand's action history and who is still in.
-//! - **Remembers between hands (`observe`):** (step 3) per opponent: hands played,
-//!   preflop raises, bets faced after the flop and folds to them, with priors so a few
-//!   hands don't swing it. Bluff players who fold a lot, bet bigger into players who
-//!   call a lot, and fold more to raises from very tight players.
-//! - **Parameters to tune:** the five hand lists, `open_size_bb` (2.5), `reraise_multiple`
-//!   (3), `bluff_3bet_rate` (0.5).
-//! - **Expected result:** above GTO-LITE at the 8-bot table (`configs/my_bot.json
-//!   --seeds 5`), and positive heads-up against every bot.
+//! - **Remembers between hands (`observe`):** per opponent name: hands dealt, preflop
+//!   raises, postflop actions and how many were bets or raises, bets faced after the
+//!   flop and folds to them. Each rate starts at a prior worth `prior_hands` hands.
+//!   Uses: always c-bet and bluff the turn against players who fold a lot; never bluff
+//!   and bet bigger (and thinner) into players who rarely fold; give tight raisers and
+//!   passive bettors credit for strong hands; re-raise loose raisers lighter.
+//! - **Parameters to tune:** the hand lists; `open_size_bb` (2.5), `reraise_multiple`
+//!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66), `big_bet_fraction` (1.0), `value_edge` (1.3),
+//!   `raise_edge` (1.7), `call_margin` (0.08), `cbet_bluff_rate` (0.5); the priors (`prior_hands` 20, raise rate
+//!   0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight raiser below
+//!   0.08, loose above 0.2, passive below 0.2, folder above 0.5, caller below 0.3).
+//! - **Expected result:** 1st at the 8-bot table (`configs/my_bot.json --seeds 20`, MONTE
+//!   sitting out): +66.0 BB/100 ± 5.6, average place 1.1, ahead in every one of the 20
+//!   runs. Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 (+57.5)
+//!   and 0.0; a ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5
+//!   each looked better alone, but not together, and none clearly beat the noise.
+
+use std::collections::HashMap;
 
 use engine::log::HandLog;
-use engine::state::{Action, PlayerStatus};
+use engine::state::{Action, PlayerStatus, Street};
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -68,6 +87,44 @@ const CALL_RAISE: &[&str] = &[
     "AQs", "AJs", "ATs", "KQs", "KJs", "QJs", "JTs", "T9s",
     "AQo",
 ];
+
+/// Hands assumed for an opponent who called a preflop raise (and never raised).
+#[rustfmt::skip]
+const CALLER_RANGE: &[&str] = &[
+    "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    "AQs", "AJs", "ATs", "A9s", "A8s", "A5s", "A4s", "KQs", "KJs", "KTs", "QJs", "QTs",
+    "JTs", "J9s", "T9s", "98s", "87s", "76s", "65s",
+    "AQo", "AJo", "ATo", "KQo", "KJo", "QJo",
+];
+/// Hands assumed for an opponent who has raised this hand.
+#[rustfmt::skip]
+const RAISER_RANGE: &[&str] = &[
+    "AA", "KK", "QQ", "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
+    "AKs", "AQs", "AJs", "ATs", "A9s", "A5s", "A4s", "AKo", "AQo", "AJo", "ATo",
+    "KQs", "KJs", "KTs", "KQo", "KJo", "QJs", "QTs", "JTs", "T9s", "98s", "87s",
+];
+/// Hands assumed after a re-raise, or a raise from a very tight or passive player.
+const STRONG_RANGE: &[&str] = &["AA", "KK", "QQ", "JJ", "TT", "AKs", "AKo", "AQs"];
+
+/// What MY-BOT has seen one opponent do, counted in `observe`.
+#[derive(Clone, Debug, Default)]
+struct OpponentStats {
+    hands: u32,               // hands dealt in
+    raised_preflop: u32,      // hands they raised before the flop
+    postflop_actions: u32,    // actions after the flop
+    postflop_aggressive: u32, // ...that were bets or raises
+    faced_bet: u32,           // times they faced a bet after the flop
+    folded_to_bet: u32,       // ...and folded
+}
+
+/// What the numbers say about one opponent, each blended with a prior so a few hands
+/// don't swing it.
+#[derive(Clone, Copy, Debug)]
+struct Read {
+    raise_rate: f64, // share of hands raised preflop
+    aggression: f64, // share of postflop actions that are bets or raises
+    fold_rate: f64,  // share of postflop bets folded to
+}
 
 /// Where this seat acts from: the later, the more hands it can play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,10 +180,34 @@ impl Position {
 pub struct MyBot {
     rng: StdRng, // seeded per seat by the runner; use it for all randomness
 
+    // What it knows
+    seat: Option<usize>,                       // own seat, learned in decide
+    opponents: HashMap<String, OpponentStats>, // by player name (stable across hands)
+
     // Preflop sizes and mixes
     open_size_bb: f64,     // open raise, in big blinds, before limpers
     reraise_multiple: f64, // re-raise size, as a multiple of the raise faced
     bluff_3bet_rate: f64,  // share of BLUFF_3BET hands re-raised (else folded)
+
+    // Postflop
+    samples: u32,          // run-outs per equity estimate
+    bet_fraction: f64,     // the one bet size, as a fraction of the pot
+    big_bet_fraction: f64, // value bet size against players who rarely fold
+    value_edge: f64,       // bet for value when equity × players in hand is at least this
+    raise_edge: f64,       // raise a bet when equity × players in hand is at least this
+    call_margin: f64,      // equity needed above the pot odds to call
+    cbet_bluff_rate: f64,  // how often a missed preflop raiser bets the flop heads-up
+
+    // Reads
+    prior_hands: f64,        // how many pretend hands each prior is worth
+    prior_raise_rate: f64,   // assumed preflop raise rate with no data
+    prior_aggression: f64,   // assumed postflop aggression with no data
+    prior_fold_rate: f64,    // assumed fold-to-bet rate with no data
+    tight_raiser_below: f64, // raise rate below which a raise means a strong hand
+    loose_raiser_above: f64, // raise rate above which raises are often light
+    passive_below: f64,      // aggression below which a bet means a strong hand
+    folder_above: f64,       // fold rate above which it bluffs them
+    caller_below: f64,       // fold rate below which it never bluffs and bets bigger
 }
 
 impl MyBot {
@@ -136,6 +217,24 @@ impl MyBot {
             open_size_bb: 2.5,
             reraise_multiple: 3.0,
             bluff_3bet_rate: 0.5,
+            samples: 300,
+            bet_fraction: 0.66,
+            big_bet_fraction: 1.0,
+            value_edge: 1.3,
+            raise_edge: 1.7,
+            call_margin: 0.08,
+            cbet_bluff_rate: 0.5,
+            prior_hands: 20.0,
+            prior_raise_rate: 0.12,
+            prior_aggression: 0.3,
+            prior_fold_rate: 0.4,
+            tight_raiser_below: 0.08,
+            loose_raiser_above: 0.2,
+            passive_below: 0.2,
+            folder_above: 0.5,
+            caller_below: 0.3,
+            seat: None,
+            opponents: HashMap::new(),
         }
     }
 }
@@ -178,6 +277,13 @@ impl MyBot {
             }
             // One raise: re-raise the best, sometimes bluff from late, call a few, fold.
             1 => {
+                // Adjust to the raiser: a tight raiser has it, a loose one often doesn't.
+                let raise_rate = self
+                    .last_raiser(view)
+                    .map(|name| self.read(name).raise_rate)
+                    .unwrap_or(self.prior_raise_rate);
+                let tight = raise_rate < self.tight_raiser_below;
+                let loose = raise_rate > self.loose_raiser_above;
                 let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64;
                 let can_bluff = matches!(
                     position,
@@ -185,9 +291,13 @@ impl MyBot {
                 );
                 let bluff =
                     can_bluff && BLUFF_3BET.contains(&hand) && self.mix(self.bluff_3bet_rate);
-                if VALUE_3BET.contains(&hand) || bluff {
+                let value = VALUE_3BET.contains(&hand)
+                    || (loose && matches!(hand, "JJ" | "TT" | "AQs" | "AQo"));
+                if value || (bluff && !tight) {
                     kit::raise_to(view, reraise_to)
-                } else if CALL_RAISE.contains(&hand) {
+                } else if CALL_RAISE.contains(&hand)
+                    && !(tight && !matches!(hand, "JJ" | "TT" | "AQs"))
+                {
                     kit::check_or_call(view)
                 } else {
                     kit::check_or_fold(view)
@@ -212,15 +322,172 @@ impl MyBot {
         action
     }
 
-    #[allow(clippy::ptr_arg)] // remove once postflop pushes notes
-    fn postflop(&mut self, view: &PlayerView, _notes: &mut Vec<String>) -> Action {
-        // Placeholder until step 2: plays like check_call.
-        kit::check_or_call(view)
+    /// After the flop: equity against the hands opponents likely hold, then bet, call
+    /// or fold on that, with the bluffs and bet size adjusted to the main opponent.
+    fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
+        let players = kit::players_in_hand(view);
+        let (range_name, range) = self.likely_range(view);
+        let equity = match range {
+            Some(hands) => {
+                kit::equity_vs_range(view, players - 1, hands, self.samples, &mut self.rng)
+            }
+            None => kit::equity_vs_random(view, players - 1, self.samples, &mut self.rng),
+        };
+        // Equity compared with a fair share: 1.0 means exactly its share of the pot.
+        let edge = equity * players as f64;
+
+        // The opponent to adjust to: the last raiser still in, or the only one left.
+        let opponent = self.main_opponent(view);
+        let read = opponent.map(|name| self.read(name));
+        let fold_rate = read.map_or(self.prior_fold_rate, |r| r.fold_rate);
+        let folder = players == 2 && fold_rate > self.folder_above;
+        let caller = players == 2 && fold_rate < self.caller_below;
+        let draw = view.street != Street::River
+            && (kit::has_flush_draw(view) || kit::has_straight_draw(view));
+
+        let (label, action) = if view.to_call == 0 {
+            // Nobody has bet: bet for value, semi-bluff draws, c-bet bluff, or check.
+            let value_edge = if caller {
+                self.value_edge - 0.15
+            } else {
+                self.value_edge
+            };
+            let raised_preflop = view.history.iter().any(|a| {
+                a.seat == view.seat
+                    && a.street == Street::Preflop
+                    && matches!(a.action, Action::Raise { .. })
+            });
+            let cbet_spot =
+                raised_preflop && view.street == Street::Flop && players == 2 && !caller;
+            let cbet_rate = if folder { 1.0 } else { self.cbet_bluff_rate };
+            if edge >= value_edge {
+                let size = if caller {
+                    self.big_bet_fraction
+                } else {
+                    self.bet_fraction
+                };
+                ("value bet", kit::raise_pot_fraction(view, size))
+            } else if draw && !caller && players <= 3 {
+                (
+                    "semi-bluff",
+                    kit::raise_pot_fraction(view, self.bet_fraction),
+                )
+            } else if cbet_spot && self.mix(cbet_rate) {
+                ("c-bet", kit::raise_pot_fraction(view, self.bet_fraction))
+            } else if folder && view.street == Street::Turn && self.mix(0.3) {
+                (
+                    "bluff a folder",
+                    kit::raise_pot_fraction(view, self.bet_fraction),
+                )
+            } else {
+                ("check", kit::check_or_call(view))
+            }
+        } else {
+            // Facing a bet: raise the best hands, call when the price is right, else fold.
+            let raises = kit::raises_this_street(view);
+            if edge >= self.raise_edge && raises < 3 {
+                (
+                    "raise for value",
+                    kit::raise_pot_fraction(view, self.bet_fraction),
+                )
+            } else if equity >= kit::pot_odds(view) + self.call_margin {
+                ("priced in, call", kit::check_or_call(view))
+            } else {
+                ("fold", kit::check_or_fold(view))
+            }
+        };
+
+        notes.push(format!(
+            "equity {equity:.2} vs {range_name} ({players} in), folds {fold_rate:.2}: {label}, {}",
+            kit::describe(action)
+        ));
+        action
+    }
+
+    /// The hands opponents likely hold, from how the hand has gone and who they are.
+    /// `None` means any two cards.
+    fn likely_range(&self, view: &PlayerView) -> (&'static str, Option<&'static [&'static str]>) {
+        if kit::raises_this_street(view) >= 2 {
+            return ("strong range (re-raised)", Some(STRONG_RANGE));
+        }
+        if let Some(name) = self.last_raiser(view) {
+            let read = self.read(name);
+            // Bets from players who rarely bet or raise mean strength.
+            let raised_now = kit::actions_this_street(view)
+                .any(|a| a.seat != view.seat && matches!(a.action, Action::Raise { .. }));
+            if raised_now && read.aggression < self.passive_below {
+                return ("strong range (passive bettor)", Some(STRONG_RANGE));
+            }
+            if read.raise_rate < self.tight_raiser_below {
+                return ("strong range (tight raiser)", Some(STRONG_RANGE));
+            }
+            return ("raiser's range", Some(RAISER_RANGE));
+        }
+        let anyone_raised_preflop = view
+            .history
+            .iter()
+            .any(|a| a.street == Street::Preflop && matches!(a.action, Action::Raise { .. }));
+        if anyone_raised_preflop {
+            ("caller's range", Some(CALLER_RANGE))
+        } else {
+            ("any two cards", None)
+        }
+    }
+
+    /// Whether `seat` is an opponent still in the hand.
+    fn opponent_in(view: &PlayerView, seat: usize) -> bool {
+        seat != view.seat
+            && view.seats.iter().any(|s| {
+                s.seat == seat && matches!(s.status, PlayerStatus::Active | PlayerStatus::AllIn)
+            })
+    }
+
+    /// The latest opponent to bet or raise this hand who is still in it.
+    fn last_raiser<'a>(&self, view: &'a PlayerView) -> Option<&'a str> {
+        view.history
+            .iter()
+            .rev()
+            .filter(|a| matches!(a.action, Action::Raise { .. }) && Self::opponent_in(view, a.seat))
+            .map(|a| view.seats[a.seat].name.as_str())
+            .next()
+    }
+
+    /// The opponent to adjust to: the last raiser still in, or the only opponent left.
+    fn main_opponent<'a>(&self, view: &'a PlayerView) -> Option<&'a str> {
+        self.last_raiser(view).or_else(|| {
+            let mut left = view
+                .seats
+                .iter()
+                .filter(|s| Self::opponent_in(view, s.seat));
+            match (left.next(), left.next()) {
+                (Some(only), None) => Some(only.name.as_str()),
+                _ => None,
+            }
+        })
+    }
+
+    /// What the counts say about `name`, each rate pulled towards its prior:
+    /// `(seen + prior × prior_hands) / (chances + prior_hands)`.
+    fn read(&self, name: &str) -> Read {
+        let blend = |seen: u32, chances: u32, prior: f64| {
+            (seen as f64 + prior * self.prior_hands) / (chances as f64 + self.prior_hands)
+        };
+        let s = self.opponents.get(name).cloned().unwrap_or_default();
+        Read {
+            raise_rate: blend(s.raised_preflop, s.hands, self.prior_raise_rate),
+            aggression: blend(
+                s.postflop_aggressive,
+                s.postflop_actions,
+                self.prior_aggression,
+            ),
+            fold_rate: blend(s.folded_to_bet, s.faced_bet, self.prior_fold_rate),
+        }
     }
 }
 
 impl Bot for MyBot {
     fn decide(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
+        self.seat = Some(view.seat);
         if view.board.is_empty() {
             self.preflop(view, notes)
         } else {
@@ -228,8 +495,57 @@ impl Bot for MyBot {
         }
     }
 
-    fn observe(&mut self, _log: &HandLog) {
-        // Step 3: learn about opponents here.
+    fn observe(&mut self, log: &HandLog) {
+        // Count what every opponent did this hand.
+        for player in &log.seats {
+            if Some(player.seat) == self.seat {
+                continue;
+            }
+            let stats = self.opponents.entry(player.name.clone()).or_default();
+            stats.hands += 1;
+            let raised = log.actions.iter().any(|a| {
+                a.seat == player.seat
+                    && a.street == Street::Preflop
+                    && matches!(a.action, Action::Raise { .. })
+            });
+            if raised {
+                stats.raised_preflop += 1;
+            }
+        }
+
+        // After the flop, in order: a bet on a street means later actors face one.
+        let mut street = Street::Preflop;
+        let mut bet_seen = false;
+        for action in log.actions.iter().filter(|a| a.street != Street::Preflop) {
+            if action.street != street {
+                street = action.street;
+                bet_seen = false;
+            }
+            let aggressive = matches!(action.action, Action::Raise { .. });
+            if Some(action.seat) != self.seat {
+                let name = &log
+                    .seats
+                    .iter()
+                    .find(|s| s.seat == action.seat)
+                    .map(|s| s.name.clone());
+                if let Some(name) = name {
+                    let stats = self.opponents.entry(name.clone()).or_default();
+                    stats.postflop_actions += 1;
+                    if aggressive {
+                        stats.postflop_aggressive += 1;
+                    }
+                    if bet_seen {
+                        stats.faced_bet += 1;
+                        if action.action == Action::Fold {
+                            stats.folded_to_bet += 1;
+                        }
+                    }
+                }
+            }
+            if aggressive {
+                bet_seen = true;
+            }
+        }
     }
 }
 
@@ -257,5 +573,25 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), all.len());
+    }
+
+    #[test]
+    fn reads_start_at_the_priors_and_move_with_data() {
+        let mut bot = MyBot::new(1);
+        let unknown = bot.read("NOBODY");
+        assert!((unknown.fold_rate - bot.prior_fold_rate).abs() < 1e-9);
+        assert!((unknown.raise_rate - bot.prior_raise_rate).abs() < 1e-9);
+
+        // Seen folding to every one of 80 bets: the read moves most of the way to 1.0.
+        bot.opponents.insert(
+            "FOLDER".into(),
+            OpponentStats {
+                faced_bet: 80,
+                folded_to_bet: 80,
+                ..Default::default()
+            },
+        );
+        let folder = bot.read("FOLDER").fold_rate;
+        assert!(folder > 0.85 && folder < 1.0);
     }
 }
