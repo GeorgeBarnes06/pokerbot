@@ -38,6 +38,8 @@ use crate::{kit, Bot};
 const PREMIUM: &[&str] = &["AA", "KK", "QQ", "JJ", "AKs", "AKo"];
 /// Hands it opens, and calls one raise with unless the raiser is tight.
 const PLAYABLE: &[&str] = &["TT", "99", "88", "AQs", "AQo", "AJs", "KQs"];
+/// Extra hands it opens when nobody has raised (not good enough to call a raise).
+const OPEN_EXTRA: &[&str] = &["AJo", "ATs", "KQo", "KJs"];
 /// Extra hands it calls a raise with when the raiser is loose.
 #[rustfmt::skip]
 const LOOSE_EXTRA: &[&str] = &[
@@ -185,7 +187,8 @@ impl Bayes {
         let playable = PLAYABLE.contains(&hand);
         let loose_extra = LOOSE_EXTRA.contains(&hand);
 
-        let (label, action) = if raises == 0 && (PREMIUM.contains(&hand) || playable) {
+        let opens = PREMIUM.contains(&hand) || playable || OPEN_EXTRA.contains(&hand);
+        let (label, action) = if raises == 0 && opens {
             // First in with a good hand: open.
             ("open", kit::raise_to(view, open_to))
         } else if raises == 0 {

@@ -64,8 +64,16 @@ impl Bot for Monte {
         // The same rule on every street, preflop included: estimate equity, value each
         // option in chips, take the best.
 
-        // Equity against random hands: what share of the pot it wins on average.
-        let opponents = kit::players_in_hand(view) - 1;
+        // Equity against random hands: what share of the pot it wins on average. Before
+        // the flop, only against the players likely to play (most of the table folds),
+        // but at least two even after a raise: its random-hand guess flatters weak hands.
+        let opponents = if view.board.is_empty() {
+            kit::likely_preflop_opponents(view)
+                .max(2)
+                .min(kit::players_in_hand(view) - 1)
+        } else {
+            kit::players_in_hand(view) - 1
+        };
         let equity = kit::equity_vs_random(view, opponents, self.samples, &mut self.rng);
 
         // What each option is worth, in chips.
@@ -74,13 +82,15 @@ impl Bot for Monte {
         let call = self.call_value(view, equity); // facing a bet: call (folding is worth 0)
         let pot_odds = kit::pot_odds(view);
 
-        let action = if view.to_call == 0 {
+        // Before the flop with nobody raised, the big blind isn't a real bet: it can
+        // open-raise like any first bet instead of only limping.
+        let unopened = view.board.is_empty() && kit::raises_this_street(view) == 0;
+
+        let action = if (view.to_call == 0 || unopened) && bet > check {
             // Nobody has bet: bet when that's worth more than checking.
-            if bet > check {
-                kit::raise_pot_fraction(view, self.bet_fraction)
-            } else {
-                kit::check_or_call(view)
-            }
+            kit::raise_pot_fraction(view, self.bet_fraction)
+        } else if view.to_call == 0 {
+            kit::check_or_call(view)
         } else if call > 0.0 && equity > pot_odds + self.margin {
             // Facing a bet: call when it makes money, with a margin because random
             // opponents make its hand look better than it is.

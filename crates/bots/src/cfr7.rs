@@ -67,7 +67,12 @@ impl Cfr7 {
     /// `RERAISER_RANGE`; when an opponent still in has raised, from `RAISER_RANGE`;
     /// otherwise any two cards (as MONTE assumes).
     fn range_equity(&mut self, view: &PlayerView) -> (f64, &'static str) {
-        let opponents = kit::players_in_hand(view) - 1;
+        // Before the flop, only the players likely to play (most of the table folds).
+        let opponents = if view.board.is_empty() {
+            kit::likely_preflop_opponents(view)
+        } else {
+            kit::players_in_hand(view) - 1
+        };
         let still_in = |seat: usize| {
             view.seats.iter().any(|s| {
                 s.seat == seat

@@ -32,6 +32,8 @@ use crate::{kit, Bot};
 const PREMIUM: &[&str] = &["AA", "KK", "QQ", "JJ", "AKs", "AKo"];
 /// Hands it plays when calm (the same as FOLDBOT's).
 const PLAYABLE: &[&str] = &["TT", "99", "88", "AQs", "AQo", "AJs", "KQs"];
+/// Extra hands it opens when nobody has raised, calm or not (not good enough to call a raise).
+const OPEN_EXTRA: &[&str] = &["AJo", "ATs", "KQo"];
 /// Extra hands it also plays once tilt is above `wide_range_above`.
 #[rustfmt::skip]
 const TILT_EXTRA: &[&str] = &[
@@ -101,7 +103,7 @@ impl Tilt {
         let (label, action) = if PREMIUM.contains(&hand) {
             let to = if raises == 0 { open_to } else { reraise_to };
             ("premium", kit::raise_to(view, to))
-        } else if playable && raises == 0 {
+        } else if (playable || OPEN_EXTRA.contains(&hand)) && raises == 0 {
             ("playable", kit::raise_to(view, open_to))
         } else if playable && raises == 1 && kit::pot_odds(view) <= call_limit {
             ("playable, cheap raise", kit::check_or_call(view))

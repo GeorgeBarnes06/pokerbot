@@ -89,6 +89,32 @@ pub fn seats_after_button(view: &PlayerView) -> usize {
         .unwrap_or(0)
 }
 
+/// How many opponents to judge a hand against before the flop: those still in who
+/// have already called or raised (posting a blind doesn't count). At least two while
+/// nobody has raised (someone usually plays, and against one random hand nearly
+/// everything looks good), at least one after a raise; never more than are in the hand.
+/// Most of the table folds before the flop, so equity against every seat makes good
+/// hands like AJ look far worse than they are.
+pub fn likely_preflop_opponents(view: &PlayerView) -> usize {
+    let mut seats: Vec<usize> = view
+        .history
+        .iter()
+        .filter(|a| a.seat != view.seat && matches!(a.action, Action::Call | Action::Raise { .. }))
+        .map(|a| a.seat)
+        .filter(|&seat| {
+            matches!(
+                view.seats[seat].status,
+                PlayerStatus::Active | PlayerStatus::AllIn
+            )
+        })
+        .collect();
+    seats.sort_unstable();
+    seats.dedup();
+    let floor = if raises_this_street(view) == 0 { 3 } else { 1 };
+    let most = players_in_hand(view).saturating_sub(1).max(1);
+    seats.len().max(floor).min(most)
+}
+
 /// Actions already taken on the current street.
 pub fn actions_this_street(view: &PlayerView) -> impl Iterator<Item = &ActionRecord> {
     view.history.iter().filter(move |a| a.street == view.street)
