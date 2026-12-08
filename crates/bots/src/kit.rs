@@ -90,7 +90,7 @@ pub fn seats_after_button(view: &PlayerView) -> usize {
 }
 
 /// How many opponents to judge a hand against before the flop: those still in who
-/// have already called or raised (posting a blind doesn't count). At least two while
+/// have already called or raised (posting a blind doesn't count). At least three while
 /// nobody has raised (someone usually plays, and against one random hand nearly
 /// everything looks good), at least one after a raise; never more than are in the hand.
 /// Most of the table folds before the flop, so equity against every seat makes good
