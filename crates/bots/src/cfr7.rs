@@ -20,9 +20,10 @@
 //! - **Remembers between hands (`observe`):** nothing.
 //! - **Parameters to tune:** `samples` (500), `bet_fraction` (0.66), `assumed_fold`
 //!   (0.30, halved per raise), and the two range lists.
-//! - **Expected result:** +229.7 BB/100 against `check_call` (5,000 heads-up hands). 7th
-//!   at the 8-bot table over 2,000 hands (-29 BB/100): raising wars still cost it, and
-//!   an offline-trained strategy is the obvious next step.
+//! - **Expected result:** +211.1 BB/100 against `check_call` (5 × 5,000 heads-up hands).
+//!   Mid-table in the 8-bot table (-5.7 BB/100 over 10 seeds, with a wide spread: ±15),
+//!   last at MY-BOT's (-35.4): raising wars still cost it, and an offline-trained
+//!   strategy is the obvious next step.
 
 use engine::state::{Action, PlayerStatus};
 use engine::view::PlayerView;

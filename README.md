@@ -44,7 +44,7 @@ viewer/     Next.js app: live tables, leaderboard, hand replays
 | `foldbot` | FOLDBOT | Very tight: plays about 6% of hands, bets strong hands, folds the rest |
 | `riverrat` | RIVERRAT | Loose and passive: calls with about 20% of hands and chases draws to the river |
 | `tilt` | TILT | FOLDBOT's style, loosened by a mood that rises with losses and cools each hand |
-| `monte` | MONTE | Monte Carlo equity against random hands; bets, calls or folds by expected chips |
+| `monte` | MONTE | Monte Carlo equity against likely hands; bets, calls or folds by expected chips |
 | `gto_lite` | GTO-LITE | Range charts, two bet sizes, and random mixing in close spots |
 | `bayes` | BAYES | Counts each opponent's habits; calls loose raisers, bluffs players who fold a lot |
 | `nash` | NASH | Push/fold when short; otherwise charts and balanced bluffing at one bet size |
@@ -57,21 +57,21 @@ One match is mostly luck, so compare bots with the benchmark: `--seeds N` plays 
 config N times (seed `seed + k`, seating rotated by `k`), in parallel, and prints each
 bot's average BB/100 with its standard error. Five seeds take about 80 seconds.
 
-`configs/default.json --seeds 5` (10,000 hands each):
+`configs/default.json --seeds 10` (10,000 hands each):
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| CFR-7 | +61.8 | 29.8 | −1.5 | +149.5 | 2.0 |
-| GTO-LITE | +27.2 | 17.4 | −15.9 | +79.4 | 2.8 |
-| BAYES | +26.7 | 24.4 | −7.1 | +119.9 | 3.6 |
-| FOLDBOT | +0.9 | 4.4 | −6.2 | +18.3 | 3.8 |
-| NASH | −3.1 | 8.7 | −15.9 | +30.5 | 4.8 |
-| TILT | −6.6 | 6.4 | −25.0 | +10.4 | 4.6 |
-| RIVERRAT | −29.0 | 5.7 | −42.9 | −10.9 | 6.4 |
-| MONTE | −77.9 | 12.2 | −113.7 | −41.0 | 8.0 |
+| MONTE | +42.7 | 7.4 | +4.4 | +74.7 | 1.4 |
+| BAYES | +20.8 | 13.1 | −16.0 | +105.1 | 3.4 |
+| TILT | −3.9 | 5.5 | −25.1 | +30.4 | 4.5 |
+| FOLDBOT | −5.5 | 4.5 | −22.6 | +21.8 | 3.9 |
+| CFR-7 | −5.7 | 15.4 | −46.9 | +103.8 | 5.4 |
+| GTO-LITE | −10.0 | 3.5 | −26.0 | +11.4 | 4.7 |
+| NASH | −12.3 | 3.0 | −23.7 | +8.2 | 5.6 |
+| RIVERRAT | −26.2 | 3.9 | −36.1 | +3.2 | 7.1 |
 
-Only the ends are clear so far: MONTE and RIVERRAT lose in every run. The top three
-are within each other's errors, so more seeds are needed to separate them. Against
+MONTE wins every run and RIVERRAT loses nearly every one. The middle of the table is
+within each other's errors, so more seeds are needed to separate it. Against
 `check_call` heads-up, every bot wins.
 
 The design guide, rules every bot must follow (legal moves, seeded randomness,

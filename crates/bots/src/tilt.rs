@@ -8,6 +8,7 @@
 //! - **Idea:** FOLDBOT's tight, aggressive style, loosened by a mood. Losing chips raises
 //!   the mood; every hand it fades. The more tilted, the bigger it opens, the bigger the
 //!   bets it calls, and above half tilt it plays `TILT_EXTRA` hands and bluffs weak ones.
+//!   First in, it also opens `OPEN_EXTRA` (AJo, ATs, KQo), calm or not.
 //! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, raises this
 //!   street, and its own seat (saved for `observe`).
 //! - **Remembers between hands (`observe`):** its mood, `tilt` from 0.0 (calm) to 1.0. Each
@@ -16,9 +17,9 @@
 //!   pairs for open size (2.5/5 BB) and call limit (0.25/0.5 of the pot),
 //!   `wide_range_above` (0.5), `reraise_multiple` (3), `bet_fraction` (0.75),
 //!   `max_bluff_rate` (0.3), and the three hand lists.
-//! - **Expected result:** with the others still check/call stubs, 1st at the 8-bot table
-//!   (tilted on 27% of decisions; bigger tilted bets get paid off). Heads-up it's level with
-//!   FOLDBOT (+4.1 BB/100) and RIVERRAT (-1.8), within noise over 5,000 hands.
+//! - **Expected result:** around break-even at the 8-bot table (-3.9 BB/100 over 10
+//!   seeds). Heads-up it's level with FOLDBOT (+4.1 BB/100) and RIVERRAT (-1.8), within
+//!   noise over 5,000 hands.
 
 use engine::log::HandLog;
 use engine::state::Action;

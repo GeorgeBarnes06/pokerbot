@@ -8,8 +8,9 @@
 //! - **Idea:** FOLDBOT's tight lists and strong/medium/weak play, adjusted to the main
 //!   opponent (the last raiser, or the only one left). Two beliefs per opponent, each
 //!   starting from a prior and moving towards what's been seen: how loose they are
-//!   preflop, and how often they fold to a bet after the flop. Preflop it calls loose
-//!   raisers with more hands and folds playables to tight ones. Postflop it bluffs only
+//!   preflop, and how often they fold to a bet after the flop. First in, it also opens
+//!   `OPEN_EXTRA` (AJo, ATs, KQo, KJs), which it won't call a raise with. Preflop it
+//!   calls loose raisers with more hands and folds playables to tight ones. Postflop it bluffs only
 //!   players who fold a lot, and bets bigger for value into players who rarely fold.
 //! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, current bet,
 //!   raises this street, every seat's name and status, and the hand's action history.
@@ -21,8 +22,8 @@
 //!   `bet_fraction` (0.66), `big_bet_fraction` (1.0), `max_call_fraction` (0.3), and the
 //!   three hand lists.
 //! - **Expected result:** +241.3 BB/100 against `check_call` (5,000 heads-up hands; it
-//!   never folds, so BAYES never bluffs it). With CFR-7 and NASH still check/call stubs,
-//!   3rd at the 8-bot table over 2,000 hands (+413 BB/100).
+//!   never folds, so BAYES never bluffs it). 2nd at the 8-bot table (+20.8 BB/100 over
+//!   10 seeds).
 
 use std::collections::HashMap;
 

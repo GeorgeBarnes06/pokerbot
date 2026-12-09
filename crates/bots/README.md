@@ -8,7 +8,7 @@ Eight models, one file each, all playing the format from the reference site:
 | `src/foldbot.rs` | FOLDBOT | Very tight: plays about 6% of hands, bets strong hands, folds the rest |
 | `src/riverrat.rs` | RIVERRAT | Loose and passive: calls with about 20% of hands, chases draws |
 | `src/tilt.rs` | TILT | FOLDBOT's style, loosened by a mood that `observe` updates after losses |
-| `src/monte.rs` | MONTE | Monte Carlo equity against random hands, compared in expected chips |
+| `src/monte.rs` | MONTE | Monte Carlo equity against likely hands, compared in expected chips |
 | `src/gto_lite.rs` | GTO-LITE | Range charts, two bet sizes, `rng` mixing in close spots |
 | `src/bayes.rs` | BAYES | Per-opponent stats from `observe`; exploits loose raisers and folders |
 | `src/nash.rs` | NASH | Push/fold when short, balanced bluffing at one bet size otherwise |
@@ -111,8 +111,9 @@ Basic versions came first; these are the known gaps.
   very strong hands, and stop folding the small blind heads-up.
 - **RIVERRAT:** chases too much against bets that don't give the odds.
 - **TILT:** tune `cool_down`, which sets how long a mood lasts.
-- **MONTE:** loses at the table in both seeds; equity against random hands overrates
-  hands against players who've raised. `samples` 300 would also make it faster.
+- **MONTE:** wins by playing nearly half its hands against tight bots; it has no reads,
+  so a bot that adjusts to loose players should beat it. `samples` 300 would make it
+  faster.
 - **BAYES:** hardly ever bluffs, because multiway pots have no single main opponent.
 - **NASH:** push/fold charts by seat and stack size, not one list each.
 - **CFR-7:** raising wars still cost it. The real version trains a strategy offline by
