@@ -10,7 +10,8 @@
 //!   against the hands opponents likely hold (any two cards; `RAISER_RANGE` once an
 //!   opponent still in has raised; `RERAISER_RANGE` after a re-raise this street), then
 //!   the chips each of fold, call and bet is worth, then a mixed choice by regret
-//!   matching: each option picked in proportion to how much better than average it is.
+//!   matching: each option picked in proportion to how much better than average it is,
+//!   never one worth less than folding.
 //!   The assumed fold chance halves with every raise already made this street.
 //!   A full CFR bot would train its strategy offline by self-play; this is the basic
 //!   version the reference site's duel trace shows.
@@ -142,8 +143,16 @@ impl Cfr7 {
     /// the average. Returns 0 (fold), 1 (call or check) or 2 (bet or raise).
     fn choose_mixed(&mut self, values: [f64; 3]) -> usize {
         let average = values.iter().sum::<f64>() / 3.0;
-        // How much better than average each choice is; worse than average counts as 0.
-        let weights = values.map(|v| (v - average).max(0.0));
+        // How much better than average each choice is; worse than average counts as 0,
+        // and so does anything worth less than folding (values[0]): above average can
+        // still mean losing chips.
+        let weights = values.map(|v| {
+            if v < values[0] {
+                0.0
+            } else {
+                (v - average).max(0.0)
+            }
+        });
         let total: f64 = weights.iter().sum();
 
         // All three equal: nothing to mix, so take any (the highest index).
@@ -211,5 +220,9 @@ mod tests {
 
         // Never picks a choice worse than average.
         assert!((0..100).all(|_| bot.choose_mixed([0.0, 90.0, 100.0]) != 0));
+
+        // Never picks a choice that loses chips against folding, even above average:
+        // average -18.3, call is above it but worth less than folding's 0.
+        assert!((0..100).all(|_| bot.choose_mixed([0.0, -5.0, -50.0]) == 0));
     }
 }
