@@ -34,17 +34,26 @@
 //!   flop and folds to them. Each rate starts at a prior worth `prior_hands` hands.
 //!   Uses: always c-bet and bluff the turn against players who fold a lot; never bluff
 //!   and bet bigger (and thinner) into players who rarely fold; give tight raisers and
-//!   passive bettors credit for strong hands; re-raise loose raisers lighter.
+//!   passive bettors credit for strong hands; re-raise loose raisers lighter. Against
+//!   a maniac (raises more than `maniac_above` of hands, like MONTE): also re-raise
+//!   `VS_MANIAC_3BET` and call `VS_MANIAC_CALL`; against their re-raise, raise again
+//!   with QQ and AK and call with JJ, TT and AQ; after the flop, give their bets
+//!   `CALLER_RANGE` (`RAISER_RANGE` for a re-raise) instead of a strong range.
 //! - **Parameters to tune:** the hand lists; `open_size_bb` (2.5), `reraise_multiple`
-//!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66), `big_bet_fraction` (1.0), `value_edge` (1.3),
-//!   `raise_edge` (1.7), `call_margin` (0.08), `cbet_bluff_rate` (0.5); the priors (`prior_hands` 20, raise rate
-//!   0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight raiser below
-//!   0.08, loose above 0.2, passive below 0.2, folder above 0.5, caller below 0.3).
+//!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66),
+//!   `big_bet_fraction` (1.0), `value_edge` (1.3), `raise_edge` (1.7), `call_margin`
+//!   (0.08), `cbet_bluff_rate` (0.5); the priors (`prior_hands` 20, raise rate 0.12,
+//!   aggression 0.3, fold rate 0.4) and the type thresholds (tight raiser below 0.08,
+//!   loose above 0.2, maniac above 0.25, passive below 0.2, folder above 0.5, caller
+//!   below 0.3).
 //! - **Expected result:** 1st at the 8-bot table (`configs/my_bot.json --seeds 20`, MONTE
-//!   sitting out): +66.0 BB/100 ± 5.6, average place 1.1, ahead in every one of the 20
-//!   runs. Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 (+57.5)
-//!   and 0.0; a ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5
-//!   each looked better alone, but not together, and none clearly beat the noise.
+//!   sitting out): +67.4 BB/100 ± 8.0, average place 1.4, ahead in every run. With
+//!   MONTE in FOLDBOT's seat: +63.9 ± 7.1, average place 1.4, ahead in every run.
+//!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a
+//!   ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5 each looked
+//!   better alone, but not together, and none clearly beat the noise. The maniac read
+//!   took the MONTE table from +52.7 to +63.9 (its own table: +64.4 to +67.4);
+//!   `maniac_above` 0.3 scored about the same, 0.4 lost most of the gain.
 
 use std::collections::HashMap;
 
@@ -80,6 +89,14 @@ const LATE_EXTRA: &[&str] = &[
 const VALUE_3BET: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// Re-raised as a bluff half the time from late position or the blinds (they block aces).
 const BLUFF_3BET: &[&str] = &["A5s", "A4s", "A3s"];
+/// Also re-raised against a maniac's raise (they raise far too many hands).
+#[rustfmt::skip]
+const VS_MANIAC_3BET: &[&str] = &["JJ", "TT", "99", "AQs", "AQo", "AJs", "KQs"];
+/// Also called against a maniac's raise.
+#[rustfmt::skip]
+const VS_MANIAC_CALL: &[&str] = &[
+    "55", "44", "ATo", "AJo", "KQo", "KJo", "A9s", "A8s", "KTs", "QTs", "98s",
+];
 /// Called against one raise.
 #[rustfmt::skip]
 const CALL_RAISE: &[&str] = &[
@@ -205,6 +222,7 @@ pub struct MyBot {
     prior_fold_rate: f64,    // assumed fold-to-bet rate with no data
     tight_raiser_below: f64, // raise rate below which a raise means a strong hand
     loose_raiser_above: f64, // raise rate above which raises are often light
+    maniac_above: f64,       // raise rate above which raises are mostly light
     passive_below: f64,      // aggression below which a bet means a strong hand
     folder_above: f64,       // fold rate above which it bluffs them
     caller_below: f64,       // fold rate below which it never bluffs and bets bigger
@@ -230,6 +248,7 @@ impl MyBot {
             prior_fold_rate: 0.4,
             tight_raiser_below: 0.08,
             loose_raiser_above: 0.2,
+            maniac_above: 0.25,
             passive_below: 0.2,
             folder_above: 0.5,
             caller_below: 0.3,
@@ -284,6 +303,7 @@ impl MyBot {
                     .unwrap_or(self.prior_raise_rate);
                 let tight = raise_rate < self.tight_raiser_below;
                 let loose = raise_rate > self.loose_raiser_above;
+                let maniac = raise_rate > self.maniac_above;
                 let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64;
                 let can_bluff = matches!(
                     position,
@@ -292,26 +312,34 @@ impl MyBot {
                 let bluff =
                     can_bluff && BLUFF_3BET.contains(&hand) && self.mix(self.bluff_3bet_rate);
                 let value = VALUE_3BET.contains(&hand)
-                    || (loose && matches!(hand, "JJ" | "TT" | "AQs" | "AQo"));
+                    || (loose && matches!(hand, "JJ" | "TT" | "AQs" | "AQo"))
+                    || (maniac && VS_MANIAC_3BET.contains(&hand));
                 if value || (bluff && !tight) {
                     kit::raise_to(view, reraise_to)
-                } else if CALL_RAISE.contains(&hand)
-                    && !(tight && !matches!(hand, "JJ" | "TT" | "AQs"))
+                } else if (CALL_RAISE.contains(&hand)
+                    && !(tight && !matches!(hand, "JJ" | "TT" | "AQs")))
+                    || (maniac && VS_MANIAC_CALL.contains(&hand))
                 {
                     kit::check_or_call(view)
                 } else {
                     kit::check_or_fold(view)
                 }
             }
-            // A re-raise or more: only the very top keeps going.
-            _ => match hand {
-                "AA" | "KK" => {
-                    let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64;
-                    kit::raise_to(view, reraise_to)
+            // A re-raise or more: only the very top keeps going, a little more of it
+            // against a maniac.
+            _ => {
+                let maniac = self
+                    .last_raiser(view)
+                    .is_some_and(|name| self.read(name).raise_rate > self.maniac_above);
+                let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64;
+                match hand {
+                    "AA" | "KK" => kit::raise_to(view, reraise_to),
+                    "QQ" | "AKs" | "AKo" if maniac => kit::raise_to(view, reraise_to),
+                    "QQ" | "AKs" | "AKo" => kit::check_or_call(view),
+                    "JJ" | "TT" | "AQs" | "AQo" if maniac => kit::check_or_call(view),
+                    _ => kit::check_or_fold(view),
                 }
-                "QQ" | "AKs" | "AKo" => kit::check_or_call(view),
-                _ => kit::check_or_fold(view),
-            },
+            }
         };
 
         notes.push(format!(
@@ -407,8 +435,18 @@ impl MyBot {
     /// The hands opponents likely hold, from how the hand has gone and who they are.
     /// `None` means any two cards.
     fn likely_range(&self, view: &PlayerView) -> (&'static str, Option<&'static [&'static str]>) {
+        // A maniac raises far too many hands: a bet from one means less.
+        let maniac = self
+            .last_raiser(view)
+            .is_some_and(|name| self.read(name).raise_rate > self.maniac_above);
         if kit::raises_this_street(view) >= 2 {
+            if maniac {
+                return ("raiser's range (maniac re-raised)", Some(RAISER_RANGE));
+            }
             return ("strong range (re-raised)", Some(STRONG_RANGE));
+        }
+        if maniac {
+            return ("caller's range (maniac)", Some(CALLER_RANGE));
         }
         if let Some(name) = self.last_raiser(view) {
             let read = self.read(name);
@@ -593,5 +631,34 @@ mod tests {
         );
         let folder = bot.read("FOLDER").fold_rate;
         assert!(folder > 0.85 && folder < 1.0);
+    }
+
+    #[test]
+    fn maniac_lists_only_add_hands() {
+        let base: Vec<&str> = [VALUE_3BET, CALL_RAISE].concat();
+        let extra: Vec<&str> = [VS_MANIAC_3BET, VS_MANIAC_CALL].concat();
+        // The 3-bet list moves hands up from calling; the call list must be new hands.
+        assert!(VS_MANIAC_CALL.iter().all(|h| !base.contains(h)));
+        assert!(VS_MANIAC_3BET.iter().all(|h| !VALUE_3BET.contains(h)));
+        let mut sorted = extra.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), extra.len());
+    }
+
+    #[test]
+    fn a_maniac_takes_more_than_a_few_hands_to_spot() {
+        let mut bot = MyBot::new(1);
+        let raiser = |hands, raised_preflop| OpponentStats {
+            hands,
+            raised_preflop,
+            ..Default::default()
+        };
+        // Raised 5 of 10: could be luck, the prior still holds it under the line.
+        bot.opponents.insert("NEW".into(), raiser(10, 5));
+        assert!(bot.read("NEW").raise_rate < bot.maniac_above);
+        // Raised 50 of 100: a maniac.
+        bot.opponents.insert("WILD".into(), raiser(100, 50));
+        assert!(bot.read("WILD").raise_rate > bot.maniac_above);
     }
 }
