@@ -14,6 +14,7 @@ use rand::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 
 use crate::config::TournamentConfig;
+use crate::head_to_head;
 use crate::style::{self, StyleCounts};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -105,6 +106,9 @@ pub struct MatchSummary {
     /// How each seat played (hands entered, raises, play after the flop), indexed by seat.
     #[serde(default)]
     pub styles: Vec<StyleCounts>,
+    /// Chips each seat took from each other seat: `won_from[winner][loser]`.
+    #[serde(default)]
+    pub won_from: Vec<Vec<u64>>,
     pub hands: Vec<HandSummary>,
 }
 
@@ -127,6 +131,7 @@ impl TournamentLog {
             elapsed_ms: self.elapsed_ms,
             hands_per_second: self.hands.len() as f64 / (self.elapsed_ms.max(1) as f64 / 1000.0),
             styles: style::count(&self.hands, self.config.players.len()),
+            won_from: head_to_head::count(&self.hands, self.config.players.len()),
             hands: self.hands.iter().map(HandSummary::of).collect(),
         }
     }

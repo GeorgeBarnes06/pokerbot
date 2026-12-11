@@ -173,6 +173,8 @@ export interface MatchSummary {
   hands_per_second: number;
   /** How each seat played, indexed by seat. Missing in logs written before it existed. */
   styles?: StyleCounts[];
+  /** Chips each seat took from each other seat: `won_from[winner][loser]`. Missing in older logs. */
+  won_from?: number[][];
   hands: HandSummary[];
 }
 
@@ -205,6 +207,8 @@ export interface BenchmarkBot {
   runs: number[];
   /** How it played, summed over every run. */
   style?: StyleCounts;
+  /** Chips it took from each other bot, by name, summed over every run. Missing in older reports. */
+  won_from?: Record<string, number>;
 }
 
 /** `logs/benchmark-<config>.json`, written by `runner -- <config> --seeds N`. */

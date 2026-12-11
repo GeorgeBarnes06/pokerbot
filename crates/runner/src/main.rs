@@ -9,6 +9,7 @@
 
 mod benchmark;
 mod config;
+mod head_to_head;
 mod style;
 mod tournament;
 

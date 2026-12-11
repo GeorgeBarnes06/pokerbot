@@ -23,7 +23,8 @@ crates/
   engine/   rules: cards, hand evaluator, betting, side pots, hand logs, equity analysis
   bots/     the Bot interface, 8 model stubs, helpers, conformance tests
   runner/   plays a match from a config and writes its logs
-configs/    match configs (default.json: 8-bot table, duel.json: heads-up)
+configs/    match configs (default.json: 8-bot table, duel.json: heads-up, my_bot.json and
+            my_bot_vs_monte.json: MY-BOT's table, with FOLDBOT or MONTE in the eighth seat)
 logs/       match output, one folder per match (git-ignored)
 viewer/     Next.js app: live tables, leaderboard, hand replays
 ```
@@ -73,6 +74,10 @@ bot's average BB/100 with its standard error. Five seeds take about 80 seconds.
 MONTE wins every run and RIVERRAT loses nearly every one. The middle of the table is
 within each other's errors, so more seeds are needed to separate it. Against
 `check_call` heads-up, every bot wins.
+
+Each benchmark also records who took chips from whom (in every hand, a loser's chips
+are shared among that hand's winners in proportion to what each won). The viewer's
+home page shows it as a grid per benchmark, and each match page has one for its match.
 
 The design guide, rules every bot must follow (legal moves, seeded randomness,
 100 ms per decision) and the figure-to-data map are in

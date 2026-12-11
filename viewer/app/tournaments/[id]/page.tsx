@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { HeadToHead } from "@/components/HeadToHead";
 import { LiveTables } from "@/components/LiveTables";
 import { NetChart } from "@/components/NetChart";
 import { PlayingStyles } from "@/components/PlayingStyles";
@@ -35,6 +36,7 @@ async function Match({ id, page }: { id: string; page: number }) {
   const fixedBlinds = config.blind_levels.length === 1;
   const showdowns = summary.hands.filter((h) => h.showdown).length;
   const styles = summary.styles;
+  const wonFrom = summary.won_from;
   // Sections are lettered in order; some only appear for some matches.
   let letter = 0;
   const next = () => String.fromCharCode(65 + letter++);
@@ -82,6 +84,23 @@ async function Match({ id, page }: { id: string; page: number }) {
           <Exhibit label={next()} title="How each bot played" aside="hover a dot for its figures">
             <PlayingStyles
               rows={summary.standings.map((s) => ({ name: s.name, bot: s.bot, counts: styles[s.seat] }))}
+            />
+          </Exhibit>
+        </>
+      )}
+
+      {wonFrom && wonFrom.length === config.players.length && (
+        <>
+          <Divider />
+          <Exhibit label={next()} title="Who beat whom" aside="hover a cell for the chips">
+            <HeadToHead
+              rows={summary.standings.map((s) => ({
+                name: s.name,
+                bot: s.bot,
+                wonFrom: Object.fromEntries(summary.standings.map((o) => [o.name, wonFrom[s.seat][o.seat]])),
+              }))}
+              bigBlind={blinds.big}
+              hands={summary.hands.length}
             />
           </Exhibit>
         </>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { BenchmarkChart } from "@/components/BenchmarkChart";
+import { HeadToHead } from "@/components/HeadToHead";
 import { PlayingStyles } from "@/components/PlayingStyles";
 import { Divider, Exhibit, Swatch } from "@/components/Sheet";
 import { botInfo, MODELS } from "@/lib/bots";
@@ -10,26 +11,73 @@ import { listBenchmarks, listMatches } from "@/lib/logs";
 
 export default function Home() {
   return (
+    <Suspense fallback={<p className="text-muted">LOADING BENCHMARKS…</p>}>
+      <Sections />
+    </Suspense>
+  );
+}
+
+async function Sections() {
+  // Sections are lettered in order; the style map and the head-to-head grid only appear
+  // once a benchmark has recorded them.
+  const benchmarks = await listBenchmarks();
+  const withStyle = benchmarks.find(({ report }) => report.bots.every((b) => b.style));
+  const withHeadToHead = benchmarks.filter(({ report }) => report.bots.every((b) => b.won_from));
+  let letter = 0;
+  const next = () => String.fromCharCode(65 + letter++);
+
+  return (
     <>
-      <Exhibit label="A" title="Who's winning" aside="averaged over several seeds">
-        <Suspense fallback={<p className="text-muted">LOADING BENCHMARKS…</p>}>
-          <Benchmarks />
-        </Suspense>
+      <Exhibit label={next()} title="Who's winning" aside="averaged over several seeds">
+        <Benchmarks benchmarks={benchmarks} />
       </Exhibit>
 
       <Divider />
 
-      <Suspense fallback={null}>
-        <Styles />
-      </Suspense>
+      {withStyle && (
+        <>
+          <Exhibit
+            label={next()}
+            title="How they play"
+            aside={`${withStyle.id} benchmark · ${chips(withStyle.report.seeds * withStyle.report.hands_per_run)} hands each`}
+          >
+            <PlayingStyles rows={withStyle.report.bots.map((b) => ({ name: b.name, bot: b.bot, counts: b.style! }))} />
+          </Exhibit>
+          <Divider />
+        </>
+      )}
 
-      <Exhibit label="C" title="The bots" aside="each keeps its colour on every page">
+      {withHeadToHead.length > 0 && (
+        <>
+          <Exhibit label={next()} title="Who beats whom" aside="each benchmark · hover a cell for the chips">
+            <div className="flex flex-col gap-8">
+              {withHeadToHead.map(({ id, report }, i) => (
+                <section key={id} className="flex flex-col gap-2">
+                  <p className="uppercase">
+                    <span className="text-muted">CONFIG</span> {id} ·{" "}
+                    <span className="text-muted">HANDS</span> {chips(report.seeds * report.hands_per_run)}
+                  </p>
+                  <HeadToHead
+                    rows={report.bots.map((b) => ({ name: b.name, bot: b.bot, wonFrom: b.won_from! }))}
+                    bigBlind={report.config.blind_levels[0].big}
+                    hands={report.seeds * report.hands_per_run}
+                    note={i === withHeadToHead.length - 1}
+                  />
+                </section>
+              ))}
+            </div>
+          </Exhibit>
+          <Divider />
+        </>
+      )}
+
+      <Exhibit label={next()} title="The bots" aside="each keeps its colour on every page">
         <BotKey />
       </Exhibit>
 
       <Divider />
 
-      <Exhibit label="D" title="Match logs" aside="one match each: replays and hand-by-hand detail">
+      <Exhibit label={next()} title="Match logs" aside="one match each: replays and hand-by-hand detail">
         <Suspense fallback={<p className="text-muted">LOADING LOGS…</p>}>
           <MatchList />
         </Suspense>
@@ -38,9 +86,7 @@ export default function Home() {
   );
 }
 
-async function Benchmarks() {
-  const benchmarks = await listBenchmarks();
-
+function Benchmarks({ benchmarks }: { benchmarks: Awaited<ReturnType<typeof listBenchmarks>> }) {
   if (benchmarks.length === 0) {
     return (
       <p className="text-muted">
@@ -69,27 +115,6 @@ async function Benchmarks() {
         </section>
       ))}
     </div>
-  );
-}
-
-/** How each bot plays, from the first benchmark that recorded it (many hands, every seat). */
-async function Styles() {
-  const benchmarks = await listBenchmarks();
-  const found = benchmarks.find(({ report }) => report.bots.every((b) => b.style));
-  if (!found) return null;
-  const { id, report } = found;
-  const rows = report.bots.map((b) => ({ name: b.name, bot: b.bot, counts: b.style! }));
-  return (
-    <>
-      <Exhibit
-        label="B"
-        title="How they play"
-        aside={`${id} benchmark · ${chips(report.seeds * report.hands_per_run)} hands each`}
-      >
-        <PlayingStyles rows={rows} />
-      </Exhibit>
-      <Divider />
-    </>
   );
 }
 

@@ -15,6 +15,7 @@ use std::thread;
 use serde::Serialize;
 
 use crate::config::{make_bot, TournamentConfig};
+use crate::head_to_head;
 use crate::style::{self, StyleCounts};
 use crate::tournament;
 
@@ -25,6 +26,8 @@ struct BotResults {
     bb_per_100: Vec<f64>,
     places: Vec<usize>,
     style: StyleCounts,
+    /// Chips taken from each other bot, by name, over every run.
+    won_from: BTreeMap<String, u64>,
 }
 
 impl BotResults {
@@ -78,7 +81,7 @@ pub fn run(config: &TournamentConfig, config_path: &Path, seeds: u64) -> Result<
 
     // Collect each bot's results by name (seats move between runs).
     let mut by_name: BTreeMap<String, BotResults> = BTreeMap::new();
-    for (run, styles) in &standings {
+    for (run, styles, won_from) in &standings {
         for standing in run {
             let entry = by_name
                 .entry(standing.name.clone())
@@ -88,10 +91,15 @@ pub fn run(config: &TournamentConfig, config_path: &Path, seeds: u64) -> Result<
                     bb_per_100: Vec::new(),
                     places: Vec::new(),
                     style: StyleCounts::default(),
+                    won_from: BTreeMap::new(),
                 });
             entry.bb_per_100.push(standing.bb_per_100);
             entry.places.push(standing.place);
             entry.style += styles[standing.seat];
+            for other in run.iter().filter(|o| o.seat != standing.seat) {
+                *entry.won_from.entry(other.name.clone()).or_default() +=
+                    won_from[standing.seat][other.seat];
+            }
         }
     }
 
@@ -130,6 +138,8 @@ struct BotReport {
     runs: Vec<f64>,
     /// How it played, summed over every run.
     style: StyleCounts,
+    /// Chips it took from each other bot, by name, summed over every run.
+    won_from: BTreeMap<String, u64>,
 }
 
 fn write_report(
@@ -150,6 +160,7 @@ fn write_report(
             average_place: r.average_place(),
             runs: r.bb_per_100.clone(),
             style: r.style,
+            won_from: r.won_from.clone(),
         })
         .collect();
     let report = Report {
@@ -166,12 +177,15 @@ fn write_report(
     fs::write(path, json).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
+/// One run's standings, how each seat played, and `won_from[winner][loser]` by seat.
+type RunResult = (Vec<tournament::Standing>, Vec<StyleCounts>, Vec<Vec<u64>>);
+
 /// Plays run `k`: seed `config.seed + k`, seating rotated by `k`, no equity figures.
 /// Returns the standings and how each seat played.
 fn play_one(
     config: &TournamentConfig,
     k: u64,
-) -> Result<(Vec<tournament::Standing>, Vec<StyleCounts>), String> {
+) -> Result<RunResult, String> {
     let mut config = config.clone();
     config.seed += k;
     config.equity_samples = 0;
@@ -187,7 +201,8 @@ fn play_one(
     let log = tournament::run(&config, &mut bots);
     println!("  seed {} done", config.seed);
     let styles = style::count(&log.hands, config.players.len());
-    Ok((log.standings, styles))
+    let won_from = head_to_head::count(&log.hands, config.players.len());
+    Ok((log.standings, styles, won_from))
 }
 
 fn print_table(results: &[BotResults]) {
@@ -229,6 +244,7 @@ mod tests {
             bb_per_100: values.to_vec(),
             places: vec![1; values.len()],
             style: Default::default(),
+            won_from: Default::default(),
         }
     }
 
