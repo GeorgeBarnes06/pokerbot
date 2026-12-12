@@ -17,8 +17,9 @@
 //!   Facing one raise: re-raises `VALUE_3BET` (plus JJ, TT and AQ against a loose
 //!   raiser), re-raises `BLUFF_3BET` half the time from late position or the blinds
 //!   (never against a tight raiser), calls `CALL_RAISE` (only JJ, TT and AQs against a
-//!   tight raiser), folds the rest. Facing a re-raise: AA and KK raise again, QQ and AK
-//!   call, everything else folds.
+//!   tight raiser), and from the big blind also `BB_DEFEND` against a raise of at most
+//!   `bb_defend_max_bb`; folds the rest. Facing a re-raise: AA and KK raise again, QQ
+//!   and AK call, everything else folds.
 //! - **Postflop:** equity against the opponents' likely hands: `STRONG_RANGE` after a
 //!   re-raise or a bet from a tight or passive player, `RAISER_RANGE` against a raiser,
 //!   `CALLER_RANGE` against players who called a preflop raise, any two cards otherwise.
@@ -42,18 +43,21 @@
 //! - **Parameters to tune:** the hand lists; `open_size_bb` (2.5), `reraise_multiple`
 //!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66),
 //!   `big_bet_fraction` (1.0), `value_edge` (1.3), `raise_edge` (1.7), `call_margin`
-//!   (0.08), `cbet_bluff_rate` (0.5); the priors (`prior_hands` 20, raise rate 0.12,
-//!   aggression 0.3, fold rate 0.4) and the type thresholds (tight raiser below 0.08,
-//!   loose above 0.2, maniac above 0.25, passive below 0.2, folder above 0.5, caller
-//!   below 0.3).
+//!   (0.08), `cbet_bluff_rate` (0.5), `bb_defend_max_bb` (3); the priors (`prior_hands`
+//!   20, raise rate 0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight
+//!   raiser below 0.08, loose above 0.2, maniac above 0.25, passive below 0.2, folder
+//!   above 0.5, caller below 0.3).
 //! - **Expected result:** 1st at the 8-bot table (`configs/my_bot.json --seeds 20`, MONTE
-//!   sitting out): +67.4 BB/100 ± 8.0, average place 1.4, ahead in every run. With
-//!   MONTE in FOLDBOT's seat: +63.9 ± 7.1, average place 1.4, ahead in every run.
+//!   sitting out): +77.2 BB/100 ± 6.9, average place 1.3. With MONTE in FOLDBOT's seat
+//!   (`configs/my_bot_vs_monte.json`): +71.1 ± 7.0, average place 1.4, ahead in every run.
 //!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a
 //!   ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5 each looked
 //!   better alone, but not together, and none clearly beat the noise. The maniac read
 //!   took the MONTE table from +52.7 to +63.9 (its own table: +64.4 to +67.4);
-//!   `maniac_above` 0.3 scored about the same, 0.4 lost most of the gain.
+//!   `maniac_above` 0.3 scored about the same, 0.4 lost most of the gain. It folded 84%
+//!   of its big blinds (-10.5 BB/100); defending `BB_DEFEND` against raises up to 3 BB
+//!   took the MONTE table to +71.1 and its own to +77.2 (20 seeds). Up to 4 BB was
+//!   within noise of that.
 
 use std::collections::HashMap;
 
@@ -96,6 +100,15 @@ const VS_MANIAC_3BET: &[&str] = &["JJ", "TT", "99", "AQs", "AQo", "AJs", "KQs"];
 #[rustfmt::skip]
 const VS_MANIAC_CALL: &[&str] = &[
     "55", "44", "ATo", "AJo", "KQo", "KJo", "A9s", "A8s", "KTs", "QTs", "98s",
+];
+/// Also called from the big blind against one small raise: it already has a big blind
+/// in, so the price is good enough for any hand that plays well after the flop.
+#[rustfmt::skip]
+const BB_DEFEND: &[&str] = &[
+    "55", "44", "33", "22",
+    "A9s", "A8s", "A7s", "A6s", "A5s", "A4s", "A3s", "A2s",
+    "KTs", "K9s", "QTs", "Q9s", "J9s", "T8s", "98s", "87s", "76s", "65s", "54s",
+    "AJo", "ATo", "A9o", "KQo", "KJo", "KTo", "QJo", "QTo", "JTo",
 ];
 /// Called against one raise.
 #[rustfmt::skip]
@@ -223,6 +236,7 @@ pub struct MyBot {
     tight_raiser_below: f64, // raise rate below which a raise means a strong hand
     loose_raiser_above: f64, // raise rate above which raises are often light
     maniac_above: f64,       // raise rate above which raises are mostly light
+    bb_defend_max_bb: f64,   // the big blind defends BB_DEFEND against raises up to this
     passive_below: f64,      // aggression below which a bet means a strong hand
     folder_above: f64,       // fold rate above which it bluffs them
     caller_below: f64,       // fold rate below which it never bluffs and bets bigger
@@ -249,6 +263,7 @@ impl MyBot {
             tight_raiser_below: 0.08,
             loose_raiser_above: 0.2,
             maniac_above: 0.25,
+            bb_defend_max_bb: 3.0,
             passive_below: 0.2,
             folder_above: 0.5,
             caller_below: 0.3,
@@ -319,6 +334,9 @@ impl MyBot {
                 } else if (CALL_RAISE.contains(&hand)
                     && !(tight && !matches!(hand, "JJ" | "TT" | "AQs")))
                     || (maniac && VS_MANIAC_CALL.contains(&hand))
+                    || (position == Position::BigBlind
+                        && view.current_bet as f64 <= self.bb_defend_max_bb * big
+                        && BB_DEFEND.contains(&hand))
                 {
                     kit::check_or_call(view)
                 } else {
@@ -644,6 +662,17 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), extra.len());
+    }
+
+    #[test]
+    fn big_blind_defence_only_adds_hands() {
+        assert!(BB_DEFEND
+            .iter()
+            .all(|h| !CALL_RAISE.contains(h) && !VALUE_3BET.contains(h)));
+        let mut sorted = BB_DEFEND.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), BB_DEFEND.len());
     }
 
     #[test]
