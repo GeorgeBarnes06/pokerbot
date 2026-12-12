@@ -11,7 +11,8 @@
 //!   opponent still in has raised; `RERAISER_RANGE` after a re-raise this street), then
 //!   the chips each of fold, call and bet is worth, then a mixed choice by regret
 //!   matching: each option picked in proportion to how much better than average it is,
-//!   never one worth less than folding.
+//!   never one worth less than folding. After two raises on a street it raises again
+//!   only with `war_equity` (55%) or better.
 //!   The assumed fold chance halves with every raise already made this street.
 //!   A full CFR bot would train its strategy offline by self-play; this is the basic
 //!   version the reference site's duel trace shows.
@@ -19,11 +20,13 @@
 //!   street, every seat's status, and the hand's action history.
 //! - **Remembers between hands (`observe`):** nothing.
 //! - **Parameters to tune:** `samples` (500), `bet_fraction` (0.66), `assumed_fold`
-//!   (0.30, halved per raise), and the two range lists.
+//!   (0.30, halved per raise), `war_equity` (0.55), and the two range lists.
 //! - **Expected result:** +211.1 BB/100 against `check_call` (5 × 5,000 heads-up hands).
-//!   Mid-table in the 8-bot table (-5.7 BB/100 over 10 seeds, with a wide spread: ±15),
-//!   last at MY-BOT's (-35.4): raising wars still cost it, and an offline-trained
-//!   strategy is the obvious next step.
+//!   Last at the 8-bot table (-22.9 BB/100 ± 4.7 over 50 seeds) and at MY-BOT's (-44.4):
+//!   it takes its range guesses at face value, so it pays off better hands. The
+//!   raising-war limit helped a little (-22.0 to -17.1 over 20 seeds); a margin on
+//!   calls, tighter opens and wider ranges after the flop all did worse. An
+//!   offline-trained strategy is the real next step.
 
 use engine::state::{Action, PlayerStatus};
 use engine::view::PlayerView;
@@ -50,6 +53,7 @@ pub struct Cfr7 {
     samples: u32,      // run-outs per equity estimate
     bet_fraction: f64, // bet size, as a fraction of the pot (the site's CFR-7 bets 66%)
     assumed_fold: f64, // how often a bet is assumed to make the opponent fold (site: 30%)
+    war_equity: f64,   // equity needed to raise again after two raises this street
 }
 
 impl Cfr7 {
@@ -59,6 +63,7 @@ impl Cfr7 {
             samples: 500,
             bet_fraction: 0.66,
             assumed_fold: 0.30,
+            war_equity: 0.55,
         }
     }
 }
@@ -184,7 +189,12 @@ impl Bot for Cfr7 {
         // that's a separate program. This equity-and-regret-matching version is what
         // the reference site's duel trace shows.
         let (equity, against) = self.range_equity(view);
-        let values = self.action_values(view, equity);
+        let mut values = self.action_values(view, equity);
+        // Raising wars: after two raises this street, raise again only with a hand that's
+        // usually ahead; re-raisers rarely fold and the pot grows fast.
+        if kit::raises_this_street(view) >= 2 && equity < self.war_equity {
+            values[2] = values[0].min(values[1]) - 1.0; // never chosen: worth less than folding
+        }
         let choice = self.choose_mixed(values);
 
         let action = match choice {

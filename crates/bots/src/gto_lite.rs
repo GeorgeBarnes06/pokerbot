@@ -7,19 +7,22 @@
 //!
 //! - **Idea:** Plays from fixed charts with mixed choices. Preflop it opens `OPEN_RANGE`,
 //!   and facing one raise re-raises `THREE_BET_RANGE`, re-raises `THREE_BET_BLUFFS` half
-//!   the time (calling otherwise), calls `CALL_RANGE` and folds the rest; facing two or
+//!   the time (calling otherwise), calls `CALL_RANGE` (plus `BB_DEFEND` from the big blind
+//!   against raises up to `bb_defend_max_bb`) and folds the rest; facing two or
 //!   more raises only `THREE_BET_RANGE` calls. Postflop it uses two bet sizes by strength:
 //!   strong hands bet big and sometimes raise, medium hands sometimes bet small and call
 //!   cheap bets, weak hands sometimes bluff small and fold to bets.
 //! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, current bet and
 //!   the raises made this street.
 //! - **Remembers between hands (`observe`):** nothing; every hand is played on its own.
-//! - **Parameters to tune:** the four hand lists, `open_size_bb` (2.5), the 3× re-raise,
+//! - **Parameters to tune:** the five hand lists, `open_size_bb` (2.5), the 3× re-raise,
+//!   `bb_defend_max_bb` (3),
 //!   `small_bet` (0.33), `big_bet` (0.75), `bluff_frequency` (0.3), and the mix rates
 //!   (0.5 bluff re-raise, 0.3 strong raise, 0.5 medium bet, 0.3 medium call limit).
 //! - **Expected result:** +189.1 BB/100 against `check_call` (5,000 heads-up hands). With
-//!   CFR-7, BAYES and NASH still check/call stubs, 2nd at the 8-bot table over 2,000 hands
-//!   (+857 BB/100), just behind MONTE.
+//!   7th at the 8-bot table (-10.6 BB/100 over 50 seeds): its bluffs lose to RIVERRAT,
+//!   which calls. Defending the big blind was about even for it (-14.9 to -14.3 over
+//!   20 seeds).
 
 use engine::state::Action;
 use engine::view::PlayerView;
@@ -48,17 +51,26 @@ const CALL_RANGE: &[&str] = &[
     "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
     "AQs", "AQo", "AJs", "KQs", "KJs", "QJs", "JTs", "T9s", "98s",
 ];
+/// Also called from the big blind against one small raise: the blind already in makes
+/// the price good, and charts defend the big blind widely.
+#[rustfmt::skip]
+const BB_DEFEND: &[&str] = &[
+    "A9s", "A8s", "A7s", "A6s", "A3s", "A2s", "ATs", "KTs", "K9s", "QTs", "Q9s", "J9s",
+    "T8s", "87s", "76s", "65s", "54s", "AJo", "ATo", "A9o", "KQo", "KJo", "KTo", "QJo",
+    "QTo", "JTo",
+];
 /// Hands to re-raise (3-bet) with every time; also the only hands that call a re-raise.
 const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// Bluff re-raises: re-raised half the time (mix), called otherwise.
 const THREE_BET_BLUFFS: &[&str] = &["A5s", "A4s"];
 
 pub struct GtoLite {
-    rng: StdRng,          // seeded per seat by the runner; use it for all randomness
-    open_size_bb: f64,    // preflop open size, in big blinds
-    small_bet: f64,       // small postflop bet, as a fraction of the pot
-    big_bet: f64,         // big postflop bet, as a fraction of the pot
-    bluff_frequency: f64, // share of weak hands that bet anyway
+    rng: StdRng,           // seeded per seat by the runner; use it for all randomness
+    open_size_bb: f64,     // preflop open size, in big blinds
+    small_bet: f64,        // small postflop bet, as a fraction of the pot
+    big_bet: f64,          // big postflop bet, as a fraction of the pot
+    bluff_frequency: f64,  // share of weak hands that bet anyway
+    bb_defend_max_bb: f64, // the big blind defends BB_DEFEND against raises up to this
 }
 
 impl GtoLite {
@@ -69,6 +81,7 @@ impl GtoLite {
             small_bet: 0.33,
             big_bet: 0.75,
             bluff_frequency: 0.3,
+            bb_defend_max_bb: 3.0,
         }
     }
 }
@@ -108,7 +121,12 @@ impl GtoLite {
                 } else {
                     kit::check_or_call(view)
                 }
-            } else if CALL_RANGE.contains(&hand) {
+            } else if CALL_RANGE.contains(&hand)
+                || (kit::in_big_blind(view)
+                    && view.current_bet as f64 <= self.bb_defend_max_bb * view.blinds.big as f64
+                    && BB_DEFEND.contains(&hand))
+            {
+                // Call the middle; the big blind also defends more against a small raise.
                 kit::check_or_call(view)
             } else {
                 kit::check_or_fold(view)

@@ -10,8 +10,10 @@
 //!   starting from a prior and moving towards what's been seen: how loose they are
 //!   preflop, and how often they fold to a bet after the flop. First in, it also opens
 //!   `OPEN_EXTRA` (AJo, ATs, KQo, KJs), which it won't call a raise with. Preflop it
-//!   calls loose raisers with more hands and folds playables to tight ones. Postflop it bluffs only
-//!   players who fold a lot, and bets bigger for value into players who rarely fold.
+//!   calls loose raisers with more hands, folds playables to tight ones, and from the big
+//!   blind defends `BB_DEFEND` against small raises from anyone but a tight player.
+//!   Postflop it bluffs only players who fold a lot, and bets bigger for value into
+//!   players who rarely fold.
 //! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, current bet,
 //!   raises this street, every seat's name and status, and the hand's action history.
 //! - **Remembers between hands (`observe`):** per opponent name: hands dealt, hands
@@ -19,11 +21,11 @@
 //! - **Parameters to tune:** the priors (`prior_strength` 10, `prior_fold_rate` 0.4,
 //!   `prior_looseness` 0.25), the type thresholds (loose above 0.40, tight below 0.15,
 //!   folder above 0.5, caller below 0.3), `open_size_bb` (2.5), `reraise_multiple` (3),
-//!   `bet_fraction` (0.66), `big_bet_fraction` (1.0), `max_call_fraction` (0.3), and the
-//!   three hand lists.
+//!   `bet_fraction` (0.66), `big_bet_fraction` (1.0), `max_call_fraction` (0.3),
+//!   `bb_defend_max_bb` (3), and the five hand lists.
 //! - **Expected result:** +241.3 BB/100 against `check_call` (5,000 heads-up hands; it
-//!   never folds, so BAYES never bluffs it). 2nd at the 8-bot table (+20.8 BB/100 over
-//!   10 seeds).
+//!   never folds, so BAYES never bluffs it). Mid-table in the 8-bot table (-3.9 BB/100
+//!   over 50 seeds); defending the big blind helped a little (+3.8 to +6.8 over 20 seeds).
 
 use std::collections::HashMap;
 
@@ -46,6 +48,14 @@ const OPEN_EXTRA: &[&str] = &["AJo", "ATs", "KQo", "KJs"];
 const LOOSE_EXTRA: &[&str] = &[
     "77", "66", "55", "44", "33", "22",
     "ATs", "KJs", "QJs", "JTs", "AJo",
+];
+
+/// Also called from the big blind against one small raise from anyone but a tight
+/// player: the blind already in makes the price good.
+#[rustfmt::skip]
+const BB_DEFEND: &[&str] = &[
+    "A9s", "A8s", "A5s", "A4s", "KTs", "QTs", "T9s", "98s", "87s",
+    "ATo", "KJo", "QJo",
 ];
 
 /// What BAYES has seen one opponent do, counted in `observe`.
@@ -82,6 +92,7 @@ pub struct Bayes {
     open_size_bb: f64,      // preflop open size, in big blinds
     reraise_multiple: f64,  // re-raise size, as a multiple of the raise faced
     bet_fraction: f64,      // postflop bet and bluff size, as a fraction of the pot
+    bb_defend_max_bb: f64,  // the big blind defends against raises up to this
     big_bet_fraction: f64,  // value bet size against callers
     max_call_fraction: f64, // largest medium-hand call, as a share of the pot
 }
@@ -102,6 +113,7 @@ impl Bayes {
             open_size_bb: 2.5,
             reraise_multiple: 3.0,
             bet_fraction: 0.66,
+            bb_defend_max_bb: 3.0,
             big_bet_fraction: 1.0,
             max_call_fraction: 0.3,
         }
@@ -204,6 +216,14 @@ impl Bayes {
         } else if raises == 1 && !is_tight && playable {
             // Normal raiser: call the usual playable hands.
             ("call", kit::check_or_call(view))
+        } else if raises == 1
+            && !is_tight
+            && kit::in_big_blind(view)
+            && view.current_bet as f64 <= self.bb_defend_max_bb * view.blinds.big as f64
+            && (BB_DEFEND.contains(&hand) || loose_extra)
+        {
+            // Big blind against a small raise: the price is good.
+            ("defend the big blind", kit::check_or_call(view))
         } else if raises == 1 && is_tight && playable {
             // Tight raiser: they probably have it, so fold.
             ("tight raiser, fold", kit::check_or_fold(view))

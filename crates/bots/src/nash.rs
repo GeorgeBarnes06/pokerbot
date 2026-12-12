@@ -8,7 +8,8 @@
 //! - **Idea:** Balanced, opponent-blind play. Short-stacked (at or below
 //!   `push_fold_below_bb`) it only goes all-in or folds: `PUSH_RANGE` first in,
 //!   `CALL_PUSH_RANGE` against a raise. Deeper, it plays charts like GTO-LITE's, mixing
-//!   bluff re-raises with `THREE_BET_BLUFFS`. Postflop every bet is the same size, and
+//!   bluff re-raises with `THREE_BET_BLUFFS`, and defending the big blind with `BB_DEFEND`
+//!   against raises up to `bb_defend_max_bb`. Postflop every bet is the same size, and
 //!   weak hands bluff at the balanced rate `f / (1 + 2f)` for a bet of `f` × pot, so a bet
 //!   gives nothing away; medium hands defend against bets up to pot size.
 //! - **Reads from `PlayerView`:** hole cards, board, own stack in big blinds, pot, amount
@@ -16,11 +17,13 @@
 //! - **Remembers between hands (`observe`):** nothing; it ignores who it's playing.
 //! - **Parameters to tune:** the six hand lists, `push_fold_below_bb` (15),
 //!   `open_size_bb` (2.5), `reraise_multiple` (3), `three_bet_bluff_rate` (0.5),
-//!   `bet_fraction` (0.5, giving 25% bluffs), `max_call_fraction` (0.33).
+//!   `bet_fraction` (0.5, giving 25% bluffs), `max_call_fraction` (0.33),
+//!   `bb_defend_max_bb` (3).
 //! - **Expected result:** +77.6 BB/100 against `check_call` (5,000 heads-up hands): lower
 //!   than the others, because balanced bluffs lose to a player who never folds, and
-//!   half-pot value bets win less from one. 5th at the 8-bot table over 2,000 hands
-//!   (+61 BB/100), with only CFR-7 still a check/call stub.
+//!   half-pot value bets win less from one. Mid-table in the 8-bot table (-4.8 BB/100
+//!   over 50 seeds). It folded 87% of its big blinds; defending them helped a little
+//!   (-6.2 to -4.1 over 20 seeds).
 
 use engine::state::Action;
 use engine::view::PlayerView;
@@ -69,6 +72,13 @@ const CALL_RANGE: &[&str] = &[
     "JJ", "TT", "99", "88", "77", "66", "55", "44", "33", "22",
     "AQs", "AQo", "AJs", "KQs", "KJs", "QJs", "JTs", "T9s", "98s",
 ];
+/// Also called from the big blind against one small raise: balanced play defends the
+/// big blind widely, since the blind already in makes the price good.
+#[rustfmt::skip]
+const BB_DEFEND: &[&str] = &[
+    "A9s", "A8s", "A7s", "A6s", "A2s", "K9s", "QTs", "Q9s", "J9s", "T8s", "87s", "76s",
+    "65s", "54s", "AJo", "ATo", "A9o", "KQo", "KJo", "KTo", "QJo", "QTo", "JTo",
+];
 /// Hands to re-raise for value; also the only hands that continue against a re-raise.
 const THREE_BET_RANGE: &[&str] = &["AA", "KK", "QQ", "AKs", "AKo"];
 /// Bluff re-raises, so a re-raise isn't always a big hand: re-raised with
@@ -83,6 +93,7 @@ pub struct Nash {
     three_bet_bluff_rate: f64, // how often THREE_BET_BLUFFS re-raise rather than call
     bet_fraction: f64,         // postflop bet size, as a fraction of the pot (one size)
     max_call_fraction: f64,    // largest medium-hand call, as a share of the pot
+    bb_defend_max_bb: f64,     // the big blind defends BB_DEFEND against raises up to this
 }
 
 impl Nash {
@@ -95,6 +106,7 @@ impl Nash {
             three_bet_bluff_rate: 0.5,
             bet_fraction: 0.5,
             max_call_fraction: 0.33,
+            bb_defend_max_bb: 3.0,
         }
     }
 }
@@ -133,6 +145,11 @@ impl Nash {
                 }
             } else if CALL_RANGE.contains(&hand) {
                 ("call", kit::check_or_call(view))
+            } else if kit::in_big_blind(view)
+                && view.current_bet as f64 <= self.bb_defend_max_bb * view.blinds.big as f64
+                && BB_DEFEND.contains(&hand)
+            {
+                ("defend the big blind", kit::check_or_call(view))
             } else {
                 ("fold", kit::check_or_fold(view))
             }

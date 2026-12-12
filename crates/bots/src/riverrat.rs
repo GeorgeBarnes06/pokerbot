@@ -6,17 +6,21 @@
 //!
 //! - **Idea:** A loose, passive player (a "calling station"). Preflop it calls with a wide
 //!   `PLAYABLE` range (and completes the small blind with anything) and never raises.
-//!   Postflop it bets only two pair or better; otherwise it checks when it can, calls with
-//!   any pair of its own or better, and chases flush and straight draws until the river;
-//!   with nothing, it folds.
+//!   Postflop it bets only two pair or better; otherwise it checks when it can, calls
+//!   with top pair or better, calls smaller bets with any pair of its own, and chases
+//!   flush and straight draws (paying less on the turn, with one card to come); with
+//!   nothing, it folds.
 //! - **Reads from `PlayerView`:** hole cards, board, street, pot and amount to call.
 //! - **Remembers between hands (`observe`):** nothing; every hand is played on its own.
-//! - **Parameters to tune:** the `PLAYABLE` list, `max_call_fraction` (0.5),
-//!   `draw_call_fraction` (0.35), `bet_fraction` (0.5).
+//! - **Parameters to tune:** the `PLAYABLE` list, the pot-odds call limits
+//!   `max_call_fraction` (0.4, top pair or better), `weak_pair_call_fraction` (0.25),
+//!   `draw_call_fraction` (0.35 on the flop), `turn_draw_call_fraction` (0.2), and
+//!   `bet_fraction` (0.5).
 //! - **Expected result:** beats `check_call` (+65.4 BB/100 heads-up) by betting its strong
-//!   hands into it, and finishes 2nd at the 8-bot table behind FOLDBOT (while the others are
-//!   still check/call stubs). Heads-up against FOLDBOT it's about even (+2.2 BB/100 over
-//!   5,000 hands, within noise): FOLDBOT folds most small blinds.
+//!   hands into it. 2nd at the 8-bot table (+15.8 BB/100 over 50 seeds, behind MONTE);
+//!   it was last (-24.3 over 20 seeds) before its calls were limited by hand strength
+//!   and street. Heads-up against FOLDBOT it's about even (+2.2 BB/100 over 5,000 hands,
+//!   within noise): FOLDBOT folds most small blinds.
 
 use engine::evaluator::HandCategory;
 use engine::state::Action;
@@ -44,8 +48,10 @@ const PLAYABLE: &[&str] = &[
 pub struct RiverRat {
     #[allow(dead_code)] // unused until the strategy needs randomness
     rng: StdRng, // seeded per seat by the runner; use it for all randomness
-    max_call_fraction: f64, // largest call with a made hand, as a share of the pot
-    draw_call_fraction: f64, // largest call while chasing a draw
+    max_call_fraction: f64, // largest call with top pair or better (pot odds)
+    weak_pair_call_fraction: f64, // largest call with a smaller pair of its own
+    draw_call_fraction: f64, // largest call while chasing a draw on the flop
+    turn_draw_call_fraction: f64, // ...and on the turn, with one card to come
     bet_fraction: f64,      // bet size with two pair or better, as a share of the pot
 }
 
@@ -53,8 +59,10 @@ impl RiverRat {
     pub fn new(seed: u64) -> Self {
         Self {
             rng: StdRng::seed_from_u64(seed),
-            max_call_fraction: 0.5,
+            max_call_fraction: 0.4,
+            weak_pair_call_fraction: 0.25,
             draw_call_fraction: 0.35,
+            turn_draw_call_fraction: 0.2,
             bet_fraction: 0.5,
         }
     }
@@ -99,9 +107,16 @@ impl RiverRat {
         // a bet, it calls with any piece of the board, and with a draw until the river.
         let strong = kit::made_hand(view).is_some_and(|h| h.category >= HandCategory::TwoPair);
         let hand = has_own_pair_or_better(view);
+        let good_hand = kit::strength(view) == kit::Strength::Strong;
         let drawing =
             view.board.len() < 5 && (kit::has_flush_draw(view) || kit::has_straight_draw(view));
         let pot_odds = kit::pot_odds(view);
+        // A draw hits about twice as often with two cards to come as with one.
+        let draw_limit = if view.board.len() == 3 {
+            self.draw_call_fraction
+        } else {
+            self.turn_draw_call_fraction
+        };
 
         let (label, action) = if view.to_call == 0 && strong {
             (
@@ -110,9 +125,11 @@ impl RiverRat {
             )
         } else if view.to_call == 0 {
             ("free", kit::check_or_call(view))
-        } else if hand && pot_odds <= self.max_call_fraction {
-            ("made hand", kit::check_or_call(view))
-        } else if drawing && pot_odds <= self.draw_call_fraction {
+        } else if good_hand && pot_odds <= self.max_call_fraction {
+            ("top pair or better", kit::check_or_call(view))
+        } else if hand && pot_odds <= self.weak_pair_call_fraction {
+            ("smaller pair, small bet", kit::check_or_call(view))
+        } else if drawing && pot_odds <= draw_limit {
             ("drawing", kit::check_or_call(view))
         } else {
             ("nothing worth the price", kit::check_or_fold(view))

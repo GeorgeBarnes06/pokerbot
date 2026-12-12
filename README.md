@@ -36,7 +36,7 @@ viewer/     Next.js app: benchmarks, style map, head-to-head grid, live tables, 
 | Engine | Complete: dealing, blinds/antes, betting with min-raise and all-in rules, side and split pots, showdown |
 | Runner | Cash format with rebuys, heads-up duel (stacks reset every hand), elimination tournament |
 | Viewer | Benchmark chart, style map, who-beats-whom grid, live tables, leaderboard, paged hand list, replays |
-| Bots | All 8 play and have been improved once; MY-BOT, the challenger, wins every table it plays. See [crates/bots/README.md](crates/bots/README.md) |
+| Bots | All 8 play and have had two rounds of fixes; MY-BOT, the challenger, wins every table it plays. See [crates/bots/README.md](crates/bots/README.md) |
 
 ## The bots
 
@@ -65,47 +65,52 @@ The eight models, `configs/default.json`:
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MONTE | +49.7 | 3.4 | +3.5 | +101.1 | 1.4 |
-| BAYES | +3.2 | 3.8 | −19.3 | +105.1 | 4.2 |
-| TILT | +0.8 | 2.5 | −25.1 | +63.2 | 4.0 |
-| FOLDBOT | −2.3 | 1.9 | −22.6 | +38.6 | 4.0 |
-| GTO-LITE | −3.6 | 3.3 | −41.5 | +70.0 | 4.5 |
-| NASH | −9.7 | 1.9 | −33.0 | +20.8 | 5.2 |
-| CFR-7 | −12.9 | 5.2 | −65.0 | +103.8 | 5.7 |
-| RIVERRAT | −25.2 | 1.6 | −48.1 | +3.2 | 7.0 |
+| MONTE | +30.7 | 2.9 | −15.2 | +93.7 | 2.1 |
+| RIVERRAT | +15.8 | 2.3 | −11.0 | +42.4 | 2.8 |
+| TILT | +0.5 | 2.7 | −20.2 | +58.0 | 4.3 |
+| BAYES | −3.9 | 3.0 | −38.1 | +58.5 | 5.0 |
+| FOLDBOT | −4.8 | 1.9 | −22.9 | +45.4 | 4.7 |
+| NASH | −4.8 | 2.3 | −36.5 | +46.2 | 5.0 |
+| GTO-LITE | −10.6 | 2.9 | −37.6 | +37.4 | 5.7 |
+| CFR-7 | −22.9 | 4.7 | −69.8 | +73.5 | 6.5 |
 
 MONTE wins clearly by playing nearly half its hands against a field that folds too
-often. RIVERRAT, which calls too much, loses in almost every run. CFR-7 swings the most.
+often. RIVERRAT, still a calling station but one that no longer pays any price to see
+a card, comes second. CFR-7 swings the most and loses the most.
 
 MY-BOT against the field, `configs/my_bot.json` (MONTE sits out) and
 `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat):
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MY-BOT | +69.4 | 4.1 | +0.2 | +128.4 | 1.3 |
-| BAYES | +4.5 | 3.2 | −17.2 | +87.8 | 3.8 |
-| TILT | +2.4 | 3.6 | −17.6 | +102.1 | 4.0 |
-| FOLDBOT | −0.6 | 2.5 | −22.0 | +76.9 | 4.0 |
-| NASH | −1.7 | 2.0 | −28.0 | +30.9 | 4.0 |
-| GTO-LITE | −7.4 | 2.2 | −30.9 | +42.1 | 4.9 |
-| RIVERRAT | −28.2 | 1.5 | −50.5 | −7.1 | 6.9 |
-| CFR-7 | −38.4 | 3.6 | −65.6 | +43.0 | 7.2 |
+| MY-BOT | +58.6 | 4.6 | −14.4 | +125.1 | 1.5 |
+| RIVERRAT | +1.0 | 1.7 | −28.0 | +26.1 | 3.8 |
+| TILT | +0.1 | 3.4 | −18.5 | +114.5 | 4.5 |
+| NASH | −0.1 | 2.3 | −25.7 | +40.2 | 4.1 |
+| FOLDBOT | −0.8 | 2.8 | −23.2 | +67.7 | 4.2 |
+| BAYES | −1.3 | 2.4 | −21.8 | +49.1 | 4.4 |
+| GTO-LITE | −13.0 | 2.1 | −34.3 | +36.6 | 5.8 |
+| CFR-7 | −44.4 | 2.8 | −76.7 | +28.1 | 7.6 |
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MY-BOT | +75.3 | 5.1 | +1.2 | +170.7 | 1.4 |
-| MONTE | +16.2 | 3.6 | −23.2 | +65.8 | 3.1 |
-| TILT | +6.3 | 3.5 | −21.4 | +94.9 | 3.8 |
-| BAYES | −6.4 | 2.0 | −29.8 | +34.0 | 4.5 |
-| NASH | −7.3 | 2.0 | −36.4 | +26.6 | 4.5 |
-| GTO-LITE | −8.5 | 2.4 | −41.8 | +36.3 | 4.9 |
-| CFR-7 | −34.6 | 4.0 | −83.0 | +44.2 | 6.6 |
-| RIVERRAT | −41.0 | 2.0 | −64.0 | −3.5 | 7.3 |
+| MY-BOT | +64.9 | 4.9 | −22.5 | +136.0 | 1.5 |
+| TILT | +6.2 | 3.8 | −19.2 | +103.6 | 3.8 |
+| RIVERRAT | −2.5 | 2.0 | −26.0 | +40.0 | 4.2 |
+| MONTE | −2.9 | 3.5 | −37.9 | +55.2 | 4.7 |
+| NASH | −7.1 | 2.0 | −31.4 | +20.7 | 4.4 |
+| BAYES | −8.2 | 1.8 | −27.2 | +23.1 | 4.8 |
+| GTO-LITE | −15.0 | 2.6 | −48.0 | +32.0 | 5.6 |
+| CFR-7 | −35.4 | 3.8 | −76.9 | +53.9 | 7.0 |
 
-MY-BOT finishes ahead in all 100 runs and beats every bot head to head. Its smallest
-edges are against the other tight bots (NASH +1.0 BB/100, FOLDBOT +4.4); its biggest
-against CFR-7 (+20) and MONTE (+16.5). Heads-up (`configs/duel.json`), MONTE edges
-CFR-7 by +4.5 ± 2.6. Against `check_call` heads-up, every bot wins.
+MY-BOT finishes first in both, ahead in 96 of the 100 runs, and beats every bot head to
+head. Its smallest edges are against the other tight bots (NASH +1.6 to +3.5 BB/100,
+FOLDBOT +3.3); its biggest against CFR-7 (+19) and MONTE (+17). Heads-up
+(`configs/duel.json`), MONTE edges CFR-7 by +4.5 ± 2.6. Against `check_call` heads-up,
+every bot wins.
+
+The field was made harder once MY-BOT was done (see "Where next" for what was changed):
+MY-BOT's lead fell from about +70 to about +60 BB/100.
 
 What made MY-BOT win, each step measured over 10 to 20 seeds:
 
@@ -128,8 +133,10 @@ tweaks to it now gain a few BB/100 each. The bigger steps, roughly in order:
 - **A trained strategy.** The real version of CFR-7: a separate program that plays
   millions of hands against itself on a simplified game and writes a strategy file
   the bot loads. Weeks of work, and the most likely way to beat MY-BOT.
-- **MY-BOT against stronger fields.** Each model's known gaps are listed in
-  [crates/bots/README.md](crates/bots/README.md); fixing them makes a harder test.
+- **An even harder field.** One round of fixes is done: RIVERRAT stopped overpaying
+  (-24 to +16 BB/100), NASH, GTO-LITE and BAYES defend their big blinds, and CFR-7
+  avoids raising wars. The remaining gaps are listed in
+  [crates/bots/README.md](crates/bots/README.md).
 - **MY-BOT's remaining leaks:** the small blind (about -4 BB/100 folding to raises)
   and folding after the flop to bets that turn out to be bluffs.
 - **Viewer:** a page per bot, benchmark history over time, filters for the hand list.

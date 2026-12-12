@@ -106,18 +106,23 @@ chart, the equity bar, the message trace and the opening book are still to build
 
 ## Ideas for improving them
 
-Each model has been improved once; these are the known gaps.
+Each model has been improved, and a second round made the field harder once MY-BOT
+was done (RIVERRAT's calls, big blind defence for NASH, GTO-LITE and BAYES, CFR-7's
+raising wars). These are the known gaps.
 
 - **FOLDBOT:** play draws (`has_flush_draw`, `has_straight_draw`), use position, raise
   very strong hands, and stop folding the small blind heads-up.
-- **RIVERRAT:** chases too much against bets that don't give the odds.
+- **RIVERRAT:** never raises, so its strong hands win less than they could.
 - **TILT:** tune `cool_down`, which sets how long a mood lasts.
 - **MONTE:** wins by playing nearly half its hands against tight bots; it has no reads,
   and MY-BOT, which adjusts to loose players, beats it by +16.5 BB/100. `samples` 300
   would make it faster.
 - **MY-BOT:** folds the small blind to most raises (about -4 BB/100), and its smallest
-  edges are against the other tight bots (NASH +1.0, FOLDBOT +4.4).
+  edges are against the other tight bots (NASH +1.6 to +3.5, FOLDBOT +3.3).
 - **BAYES:** hardly ever bluffs, because multiway pots have no single main opponent.
+- **GTO-LITE:** bluffs 30% of weak hands whoever it faces, which loses to callers like
+  RIVERRAT; it has no reads.
 - **NASH:** push/fold charts by seat and stack size, not one list each.
-- **CFR-7:** raising wars still cost it. The real version trains a strategy offline by
-  self-play (a separate program writing a file the bot loads).
+- **CFR-7:** last at every table: it trusts its range guesses and pays off better hands.
+  The real version trains a strategy offline by self-play (a separate program writing a
+  file the bot loads).

@@ -89,6 +89,21 @@ pub fn seats_after_button(view: &PlayerView) -> usize {
         .unwrap_or(0)
 }
 
+/// Whether this seat is the big blind (heads-up, the seat that isn't the button).
+pub fn in_big_blind(view: &PlayerView) -> bool {
+    let dealt = view
+        .seats
+        .iter()
+        .filter(|s| s.status != PlayerStatus::Busted)
+        .count();
+    let after_button = seats_after_button(view);
+    if dealt == 2 {
+        after_button == 1
+    } else {
+        after_button == 2
+    }
+}
+
 /// How many opponents to judge a hand against before the flop: those still in who
 /// have already called or raised (posting a blind doesn't count). At least three while
 /// nobody has raised (someone usually plays, and against one random hand nearly

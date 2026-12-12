@@ -48,11 +48,12 @@
 //!   20, raise rate 0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight
 //!   raiser below 0.08, loose above 0.2, maniac above 0.25, passive below 0.2, folder
 //!   above 0.5, caller below 0.3).
-//! - **Expected result:** 1st in both MY-BOT tables over 50 seeds. `configs/my_bot.json`
-//!   (MONTE sitting out): +69.4 BB/100 ± 4.1, average place 1.3, ahead in all 50 runs.
-//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +75.3 ± 5.1, average
-//!   place 1.4, ahead in all 50 runs. It beats every bot head to head; the smallest
-//!   edges are against the other tight bots (NASH +1.0, FOLDBOT +4.4).
+//! - **Expected result:** 1st in both MY-BOT tables over 50 seeds, against the field
+//!   after its round of fixes. `configs/my_bot.json` (MONTE sitting out): +58.6 BB/100
+//!   ± 4.6, average place 1.5. `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat):
+//!   +64.9 ± 4.9, average place 1.5. Ahead in 96 of the 100 runs; it beats every bot
+//!   head to head, by the least against the other tight bots (NASH +1.6 to +3.5,
+//!   FOLDBOT +3.3). Before the field's fixes: +69.4 and +75.3.
 //!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a
 //!   ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5 each looked
 //!   better alone, but not together, and none clearly beat the noise. The maniac read
