@@ -13,9 +13,10 @@ Eight models, one file each, all playing the format from the reference site:
 | `src/bayes.rs` | BAYES | Per-opponent stats from `observe`; exploits loose raisers and folders |
 | `src/nash.rs` | NASH | Push/fold when short, balanced bluffing at one bet size otherwise |
 | `src/cfr7.rs` | CFR-7 | Range equity, chip values, then a regret-matching mixed choice |
+| `src/my_bot.rs` | MY-BOT | The challenger: position ranges, opponent reads, range equity postflop |
 
-Every model has a basic version. Each file's **Design** block describes it, its
-parameters and its test results.
+Every model has a working version, and MY-BOT is the challenger built to beat them.
+Each file's **Design** block describes it, its parameters and its test results.
 
 ## Designing a model
 
@@ -105,15 +106,17 @@ chart, the equity bar, the message trace and the opening book are still to build
 
 ## Ideas for improving them
 
-Basic versions came first; these are the known gaps.
+Each model has been improved once; these are the known gaps.
 
 - **FOLDBOT:** play draws (`has_flush_draw`, `has_straight_draw`), use position, raise
   very strong hands, and stop folding the small blind heads-up.
 - **RIVERRAT:** chases too much against bets that don't give the odds.
 - **TILT:** tune `cool_down`, which sets how long a mood lasts.
 - **MONTE:** wins by playing nearly half its hands against tight bots; it has no reads,
-  so a bot that adjusts to loose players should beat it. `samples` 300 would make it
-  faster.
+  and MY-BOT, which adjusts to loose players, beats it by +16.5 BB/100. `samples` 300
+  would make it faster.
+- **MY-BOT:** folds the small blind to most raises (about -4 BB/100), and its smallest
+  edges are against the other tight bots (NASH +1.0, FOLDBOT +4.4).
 - **BAYES:** hardly ever bluffs, because multiway pots have no single main opponent.
 - **NASH:** push/fold charts by seat and stack size, not one list each.
 - **CFR-7:** raising wars still cost it. The real version trains a strategy offline by

@@ -19,7 +19,8 @@
 //!   (never against a tight raiser), calls `CALL_RAISE` (only JJ, TT and AQs against a
 //!   tight raiser), and from the big blind also `BB_DEFEND` against a raise of at most
 //!   `bb_defend_max_bb`; folds the rest. Facing a re-raise: AA and KK raise again, QQ
-//!   and AK call, everything else folds.
+//!   and AK call (raise again against a maniac), JJ, TT and AQ call against a loose
+//!   re-raiser, everything else folds.
 //! - **Postflop:** equity against the opponents' likely hands: `STRONG_RANGE` after a
 //!   re-raise or a bet from a tight or passive player, `RAISER_RANGE` against a raiser,
 //!   `CALLER_RANGE` against players who called a preflop raise, any two cards otherwise.
@@ -47,9 +48,11 @@
 //!   20, raise rate 0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight
 //!   raiser below 0.08, loose above 0.2, maniac above 0.25, passive below 0.2, folder
 //!   above 0.5, caller below 0.3).
-//! - **Expected result:** 1st at the 8-bot table (`configs/my_bot.json --seeds 20`, MONTE
-//!   sitting out): +77.2 BB/100 ± 6.9, average place 1.3. With MONTE in FOLDBOT's seat
-//!   (`configs/my_bot_vs_monte.json`): +71.1 ± 7.0, average place 1.4, ahead in every run.
+//! - **Expected result:** 1st in both MY-BOT tables over 50 seeds. `configs/my_bot.json`
+//!   (MONTE sitting out): +69.4 BB/100 ± 4.1, average place 1.3, ahead in all 50 runs.
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +75.3 ± 5.1, average
+//!   place 1.4, ahead in all 50 runs. It beats every bot head to head; the smallest
+//!   edges are against the other tight bots (NASH +1.0, FOLDBOT +4.4).
 //!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a
 //!   ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5 each looked
 //!   better alone, but not together, and none clearly beat the noise. The maniac read
@@ -57,7 +60,9 @@
 //!   `maniac_above` 0.3 scored about the same, 0.4 lost most of the gain. It folded 84%
 //!   of its big blinds (-10.5 BB/100); defending `BB_DEFEND` against raises up to 3 BB
 //!   took the MONTE table to +71.1 and its own to +77.2 (20 seeds). Up to 4 BB was
-//!   within noise of that.
+//!   within noise of that. Folding JJ, TT and AQ to CFR-7's frequent re-raises cost
+//!   about 3 BB/100; calling them against loose re-raisers took the MONTE table to
+//!   +84.4 and its own to +78.5 (20 seeds).
 
 use std::collections::HashMap;
 
@@ -344,17 +349,20 @@ impl MyBot {
                 }
             }
             // A re-raise or more: only the very top keeps going, a little more of it
-            // against a maniac.
+            // against a loose re-raiser, and more again against a maniac.
             _ => {
-                let maniac = self
+                let raise_rate = self
                     .last_raiser(view)
-                    .is_some_and(|name| self.read(name).raise_rate > self.maniac_above);
+                    .map(|name| self.read(name).raise_rate)
+                    .unwrap_or(self.prior_raise_rate);
+                let loose = raise_rate > self.loose_raiser_above;
+                let maniac = raise_rate > self.maniac_above;
                 let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64;
                 match hand {
                     "AA" | "KK" => kit::raise_to(view, reraise_to),
                     "QQ" | "AKs" | "AKo" if maniac => kit::raise_to(view, reraise_to),
                     "QQ" | "AKs" | "AKo" => kit::check_or_call(view),
-                    "JJ" | "TT" | "AQs" | "AQo" if maniac => kit::check_or_call(view),
+                    "JJ" | "TT" | "AQs" | "AQo" if loose => kit::check_or_call(view),
                     _ => kit::check_or_fold(view),
                 }
             }
