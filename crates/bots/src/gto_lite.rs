@@ -19,8 +19,8 @@
 //!   `bb_defend_max_bb` (3),
 //!   `small_bet` (0.33), `big_bet` (0.75), `bluff_frequency` (0.3), and the mix rates
 //!   (0.5 bluff re-raise, 0.3 strong raise, 0.5 medium bet, 0.3 medium call limit).
-//! - **Expected result:** +189.1 BB/100 against `check_call` (5,000 heads-up hands). With
-//!   Last at the 8-bot table (-22.6 BB/100 over 50 seeds): its bluffs lose to RIVERRAT,
+//! - **Expected result:** +189.1 BB/100 against `check_call` (5,000 heads-up hands).
+//!   Last at the 8-bot table (-26.9 BB/100 over 50 seeds): its bluffs lose to RIVERRAT,
 //!   which calls, and its strong hands pay off RIVERRAT's raises. Defending the big
 //!   blind was about even for it (-14.9 to -14.3 over 20 seeds); bluffing only heads-up
 //!   or only with draws, and folding top pair to big bets, all did worse.

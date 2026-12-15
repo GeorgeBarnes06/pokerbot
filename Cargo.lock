@@ -188,6 +188,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trainer"
+version = "0.1.0"
+dependencies = [
+ "bots",
+ "engine",
+ "rand",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -19,11 +19,12 @@
 //!   `draw_call_fraction` (0.35 on the flop), `turn_draw_call_fraction` (0.2),
 //!   `bet_fraction` (0.5), `raise_fraction` (0.75) and `max_raises` (2).
 //! - **Expected result:** beats `check_call` (+65.4 BB/100 heads-up) by betting its strong
-//!   hands into it. 1st at the 8-bot table (+39.9 BB/100 over 50 seeds): it was last
-//!   (-24.3 over 20 seeds) before its calls were limited by hand strength and street
-//!   (+15.8), and raising its strong hands added more (+18.1 to +28.5 over 20 seeds).
-//!   MY-BOT still beats it. Heads-up against FOLDBOT it's about even (+2.2 BB/100 over 5,000 hands,
-//!   within noise): FOLDBOT folds most small blinds.
+//!   hands into it. 3rd at the 8-bot table (+3.8 BB/100 over 50 seeds, behind the
+//!   trained CFR-7 and MONTE). It was last (-24.3 over 20 seeds) before its calls were
+//!   limited by hand strength and street (+15.8), and raising its strong hands took it
+//!   to 1st (+39.9) until CFR-7 was trained. MY-BOT and CFR-7 both beat it. Heads-up
+//!   against FOLDBOT it's about even (+2.2 BB/100 over 5,000 hands, within noise):
+//!   FOLDBOT folds most small blinds.
 
 use engine::evaluator::HandCategory;
 use engine::state::Action;

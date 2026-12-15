@@ -3,5 +3,6 @@ members = [
 	"crates/engine",
 	"crates/bots",
 	"crates/runner",
+	"crates/trainer",
 ]
 resolver = "2"

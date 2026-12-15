@@ -18,8 +18,9 @@
 //! - **Parameters to tune:** `samples` (1000), `bet_fraction` (0.8), `assumed_fold`
 //!   (0.2), `margin` (0.05), and the three range lists.
 //! - **Expected result:** +731.7 BB/100 against `check_call` (5 × 5,000 heads-up hands).
-//!   2nd at the 8-bot table (+25.8 BB/100 over 50 seeds, behind RIVERRAT; it plays 46%
-//!   of hands and raises 43%, and the tight bots fold too often to it). Level with CFR-7 heads-up.
+//!   2nd at the 8-bot table (+5.7 BB/100 over 50 seeds, far behind the trained CFR-7;
+//!   it plays 46% of hands and raises 43%, and the tight bots fold too often to it).
+//!   Heads-up the trained CFR-7 beats it by +35.3 (it was level with the original).
 
 use engine::state::{Action, PlayerStatus, Street};
 use engine::view::PlayerView;

@@ -8,6 +8,7 @@ use engine::log::HandLog;
 use engine::state::Action;
 use engine::view::PlayerView;
 
+pub mod cfr;
 pub mod kit;
 
 pub mod bayes;

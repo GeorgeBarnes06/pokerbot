@@ -6,33 +6,47 @@
 //!
 //! # Design
 //!
-//! - **Idea:** MONTE's chip maths with CFR's way of choosing. Every decision: equity
-//!   against the hands opponents likely hold (any two cards; `RAISER_RANGE` once an
-//!   opponent still in has raised; `RERAISER_RANGE` after a re-raise this street), then
-//!   the chips each of fold, call and bet is worth, then a mixed choice by regret
-//!   matching: each option picked in proportion to how much better than average it is,
-//!   never one worth less than folding. After two raises on a street it raises again
-//!   only with `war_equity` (55%) or better.
-//!   The assumed fold chance halves with every raise already made this street.
-//!   A full CFR bot would train its strategy offline by self-play; this is the basic
-//!   version the reference site's duel trace shows.
+//! - **Idea:** Two parts. Whenever the hand is heads-up (before the flop, only at a
+//!   heads-up table), it plays a strategy trained offline by self-play: the trainer
+//!   (`crates/trainer`) runs Monte Carlo CFR on the simplified heads-up game in
+//!   [`crate::cfr`] (five moves: fold, call, half pot, pot, all-in; hands grouped by
+//!   equity) and writes `data/cfr7.strategy`, which is built in. The street's real bets
+//!   are replayed as the nearest simplified moves, and the move is drawn from the
+//!   trained chances. Everywhere else (and in any spot training never reached), the
+//!   original version below.
+//! - **Original version:** MONTE's chip maths with CFR's way of choosing. Every
+//!   decision: equity against the hands opponents likely hold (any two cards;
+//!   `RAISER_RANGE` once an opponent still in has raised; `RERAISER_RANGE` after a
+//!   re-raise this street), then the chips each of fold, call and bet is worth, then a
+//!   mixed choice by regret matching: each option picked in proportion to how much
+//!   better than average it is, never one worth less than folding. After two raises on
+//!   a street it raises again only with `war_equity` (55%) or better. The assumed fold
+//!   chance halves with every raise already made this street. This is the version the
+//!   reference site's duel trace shows.
 //! - **Reads from `PlayerView`:** hole cards, board, pot, amount to call, raises this
-//!   street, every seat's status, and the hand's action history.
+//!   street, every seat's status, stack and bets, and the hand's action history.
 //! - **Remembers between hands (`observe`):** nothing.
-//! - **Parameters to tune:** `samples` (500), `bet_fraction` (0.66), `assumed_fold`
-//!   (0.30, halved per raise), `war_equity` (0.55), and the two range lists.
-//! - **Expected result:** +211.1 BB/100 against `check_call` (5 × 5,000 heads-up hands).
-//!   7th at the 8-bot table (-18.1 BB/100 ± 5.1 over 50 seeds), last at MY-BOT's (-42.4):
-//!   it takes its range guesses at face value, so it pays off better hands. The
-//!   raising-war limit helped a little (-22.0 to -17.1 over 20 seeds); a margin on
-//!   calls, tighter opens and wider ranges after the flop all did worse. An
-//!   offline-trained strategy is the real next step.
+//! - **Parameters to tune:** the training (`--iterations`; the moves, hand groups and
+//!   raise cap in `cfr.rs`), `use_trained`, `group_samples` (400 deals to place a hand
+//!   in its group); for the original version `samples` (500), `bet_fraction` (0.66),
+//!   `assumed_fold` (0.30, halved per raise), `war_equity` (0.55) and the two range lists.
+//! - **Expected result:** +211.1 BB/100 against `check_call` (original version, 5 ×
+//!   5,000 heads-up hands). With the trained strategy (10 million iterations), over 50
+//!   seeds: heads-up it beats MONTE by +35.3 ± 1.6 (ahead in all 50 runs; the original
+//!   lost by -4.5); 1st at the 8-bot table (+59.8 ± 5.3; the original was 7th, -18.1);
+//!   level with MY-BOT at its tables (+35.2 and +46.2, against MY-BOT's +33.2 and
+//!   +39.5), taking +0.8 to +5.1 BB/100 from it head to head. 30 million iterations
+//!   did worse against this field (duel +30.7, 8-bot table +62.3 over 20 seeds) and 2
+//!   million worse again (+10.5, +60.8). The original alone: the raising-war limit
+//!   helped a little (-22.0 to -17.1 over 20 seeds); a margin on calls, tighter opens
+//!   and wider ranges after the flop all did worse.
 
-use engine::state::{Action, PlayerStatus};
+use engine::state::{Action, PlayerStatus, Street};
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
+use crate::cfr::{self, Outcome, Round, Strategy};
 use crate::{kit, Bot};
 
 /// Hands an opponent who has raised this hand is assumed to hold (about 20% of
@@ -49,11 +63,13 @@ const RAISER_RANGE: &[&str] = &[
 const RERAISER_RANGE: &[&str] = &["AA", "KK", "QQ", "JJ", "TT", "AKs", "AKo", "AQs"];
 
 pub struct Cfr7 {
-    rng: StdRng,       // seeded per seat by the runner; use it for all randomness
-    samples: u32,      // run-outs per equity estimate
-    bet_fraction: f64, // bet size, as a fraction of the pot (the site's CFR-7 bets 66%)
-    assumed_fold: f64, // how often a bet is assumed to make the opponent fold (site: 30%)
-    war_equity: f64,   // equity needed to raise again after two raises this street
+    rng: StdRng,        // seeded per seat by the runner; use it for all randomness
+    samples: u32,       // run-outs per equity estimate
+    bet_fraction: f64,  // bet size, as a fraction of the pot (the site's CFR-7 bets 66%)
+    assumed_fold: f64,  // how often a bet is assumed to make the opponent fold (site: 30%)
+    war_equity: f64,    // equity needed to raise again after two raises this street
+    use_trained: bool,  // play the trained strategy when heads-up
+    group_samples: u32, // deals used to place a hand in its group after the flop
 }
 
 impl Cfr7 {
@@ -64,6 +80,8 @@ impl Cfr7 {
             bet_fraction: 0.66,
             assumed_fold: 0.30,
             war_equity: 0.55,
+            use_trained: true,
+            group_samples: 400,
         }
     }
 }
@@ -180,8 +198,171 @@ impl Cfr7 {
     }
 }
 
+impl Cfr7 {
+    /// The trained strategy's move, when the hand is heads-up (before the flop, only at
+    /// a heads-up table) and this street's betting maps onto the simplified game.
+    /// `None` otherwise, or if the spot was never reached in training.
+    fn trained(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Option<Action> {
+        let strategy = Strategy::built_in();
+        if !self.use_trained || strategy.table.is_empty() {
+            return None;
+        }
+        let Spot {
+            round,
+            button: i_am_button,
+            pot_start,
+            effective,
+        } = replay(view)?;
+        let me = view.seat;
+
+        let street = match view.street {
+            Street::Preflop => 0,
+            Street::Flop => 1,
+            Street::Turn => 2,
+            _ => 3,
+        };
+        let group = if street == 0 {
+            cfr::preflop_class(view.hole_cards)
+        } else {
+            cfr::postflop_bucket(
+                view.hole_cards,
+                &view.board,
+                self.group_samples,
+                &mut self.rng,
+            )
+        };
+        // Did I make the last raise on the street before? (Not any earlier street: a
+        // street with no raise means nobody did, as in training.)
+        let previous_street = match view.street {
+            Street::Turn => Street::Flop,
+            Street::River => Street::Turn,
+            _ => Street::Preflop,
+        };
+        let raised_last = street > 0
+            && view
+                .history
+                .iter()
+                .rev()
+                .find(|a| a.street == previous_street && matches!(a.action, Action::Raise { .. }))
+                .is_some_and(|a| a.seat == me);
+        let spr = cfr::spr_class(pot_start, effective);
+        let key = cfr::key(street, i_am_button, group, spr, raised_last, &round.history)?;
+        let mv = strategy.choose(key, round.legal(), &mut self.rng)?;
+
+        let action = match mv {
+            cfr::FOLD => kit::check_or_fold(view),
+            cfr::CALL => kit::check_or_call(view),
+            cfr::ALL_IN => kit::all_in(view),
+            sized => kit::raise_to(view, round.raise_to(sized)?),
+        };
+        notes.push(format!(
+            "trained: group {group}, moves {:?}: {} ({})",
+            round.history,
+            cfr::MOVE_NAMES[mv],
+            kit::describe(action)
+        ));
+        Some(action)
+    }
+}
+
+/// A heads-up street rebuilt as the simplified game: the round so far (this street's
+/// real bets replayed as the nearest simplified moves), whether this player has the
+/// button's role (acts last after the flop), and the pot and effective stack the
+/// street started with.
+struct Spot {
+    round: Round,
+    button: bool,
+    pot_start: u64,
+    effective: u64,
+}
+
+/// `None` unless exactly two players are in the hand (before the flop, only at a
+/// heads-up table), no third player has bet or called this street, and it's this
+/// player's turn in the rebuilt round.
+fn replay(view: &PlayerView) -> Option<Spot> {
+    if kit::players_in_hand(view) != 2 {
+        return None;
+    }
+    let in_hand = |s: &&engine::view::SeatView| {
+        matches!(s.status, PlayerStatus::Active | PlayerStatus::AllIn)
+    };
+    let me = &view.seats[view.seat];
+    let them = view
+        .seats
+        .iter()
+        .filter(in_hand)
+        .find(|s| s.seat != view.seat)?;
+
+    // Seats in dealing order from the button; after the flop the order starts one
+    // past the button, so the later of the two acts last (has the button's role).
+    let order: Vec<usize> = (0..view.seats.len())
+        .map(|offset| (view.button + offset) % view.seats.len())
+        .filter(|&seat| view.seats[seat].status != PlayerStatus::Busted)
+        .collect();
+    let dealt = order.len();
+    if view.street == Street::Preflop && dealt != 2 {
+        return None;
+    }
+    let rank = |seat: usize| {
+        let place = order.iter().position(|&s| s == seat).unwrap_or(0);
+        (place + dealt - 1) % dealt
+    };
+    let i_am_button = rank(me.seat) > rank(them.seat);
+    let role = |seat: usize| {
+        if (seat == me.seat) == i_am_button {
+            0
+        } else {
+            1
+        }
+    };
+
+    // The street as it started: each stack before this street's bets.
+    let effective = (me.stack + me.street_bet).min(them.stack + them.street_bet);
+    let pot_start = view.pot - me.street_bet - them.street_bet;
+    let big = view.blinds.big;
+    let mut round = if view.street == Street::Preflop {
+        Round::preflop(view.blinds.small, big, effective)
+    } else {
+        Round::postflop(pot_start, [effective, effective], big)
+    };
+
+    // Replay this street's betting as the nearest simplified moves.
+    for record in kit::actions_this_street(view) {
+        if record.seat != me.seat && record.seat != them.seat {
+            if record.action == Action::Fold {
+                continue;
+            }
+            return None; // a third player bet or called this street
+        }
+        if role(record.seat) != round.to_act {
+            return None;
+        }
+        let mv = match record.action {
+            Action::Raise { to } => round.nearest(Some(to)),
+            Action::Fold => return None,
+            _ => cfr::CALL,
+        };
+        if round.apply(mv) != Outcome::Continue {
+            return None;
+        }
+    }
+    if round.to_act != role(me.seat) {
+        return None;
+    }
+
+    Some(Spot {
+        round,
+        button: i_am_button,
+        pot_start,
+        effective,
+    })
+}
+
 impl Bot for Cfr7 {
     fn decide(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
+        if let Some(action) = self.trained(view, notes) {
+            return action;
+        }
         // The same three steps on every street, preflop included:
         // equity against likely hands → chips each choice is worth → mixed choice.
         //
@@ -214,7 +395,55 @@ impl Bot for Cfr7 {
 
 #[cfg(test)]
 mod tests {
+    use engine::state::{Blinds, GameState, Player};
+
     use super::*;
+
+    #[test]
+    fn replays_heads_up_betting_as_simplified_moves() {
+        let players = (0..2)
+            .map(|seat| Player::new(seat, format!("P{seat}"), 10_000))
+            .collect();
+        let blinds = Blinds {
+            small: 50,
+            big: 100,
+            ante: 0,
+        };
+        let mut state = GameState::new(players, 0, blinds);
+        let mut step = 0;
+        state.play_hand(1, |view| {
+            step += 1;
+            let spot = replay(view).expect("heads-up spots always replay");
+            let button = view.seat == view.button;
+            assert_eq!(spot.button, button, "step {step}");
+            match step {
+                // The button opens to 300: a pot-sized raise (100 + 150 + 50).
+                1 => {
+                    assert!(spot.round.history.is_empty());
+                    Action::Raise { to: 300 }
+                }
+                // The big blind sees it as a pot raise and re-raises to 900.
+                2 => {
+                    assert_eq!(spot.round.history, vec![cfr::POT as u8]);
+                    Action::Raise { to: 900 }
+                }
+                3 => Action::Call,
+                // Flop: 1,800 in the pot, 9,100 behind. The big blind bets 900.
+                4 => {
+                    assert!(!button);
+                    assert_eq!((spot.pot_start, spot.effective), (1_800, 9_100));
+                    Action::Raise { to: 900 }
+                }
+                // The button sees a half-pot bet.
+                5 => {
+                    assert_eq!(spot.round.history, vec![cfr::HALF_POT as u8]);
+                    Action::Fold
+                }
+                _ => unreachable!("the hand ends with the fold"),
+            }
+        });
+        assert_eq!(step, 5);
+    }
 
     #[test]
     fn choose_mixed_follows_how_much_better_each_choice_is() {

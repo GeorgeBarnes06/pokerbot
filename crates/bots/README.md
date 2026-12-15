@@ -12,7 +12,7 @@ Eight models, one file each, all playing the format from the reference site:
 | `src/gto_lite.rs` | GTO-LITE | Range charts, two bet sizes, `rng` mixing in close spots |
 | `src/bayes.rs` | BAYES | Per-opponent stats from `observe`; exploits loose raisers and folders |
 | `src/nash.rs` | NASH | Push/fold when short, balanced bluffing at one bet size otherwise |
-| `src/cfr7.rs` | CFR-7 | Range equity, chip values, then a regret-matching mixed choice |
+| `src/cfr7.rs` | CFR-7 | Trained heads-up strategy (`src/cfr.rs`, `crates/trainer`); range equity and regret matching otherwise |
 | `src/my_bot.rs` | MY-BOT | The challenger: position ranges, opponent reads, range equity postflop |
 
 Every model has a working version, and MY-BOT is the challenger built to beat them.
@@ -108,7 +108,8 @@ chart, the equity bar, the message trace and the opening book are still to build
 
 Each model has been improved, and a second round made the field harder once MY-BOT
 was done (RIVERRAT's calls, big blind defence for NASH, GTO-LITE and BAYES, CFR-7's
-raising wars), and a third taught RIVERRAT to raise its strong hands. Tried and
+raising wars), a third taught RIVERRAT to raise its strong hands, and CFR-7 now
+plays a strategy trained by self-play when heads-up. Tried and
 dropped, each measured over 20 seeds: GTO-LITE bluffing only heads-up or only with
 draws, or folding top pair to big bets (all worse); MY-BOT re-raising the small blind
 against steals (no gain). These are the known gaps.
@@ -119,14 +120,15 @@ against steals (no gain). These are the known gaps.
   by reading it as a caller.
 - **TILT:** tune `cool_down`, which sets how long a mood lasts.
 - **MONTE:** wins by playing nearly half its hands against tight bots; it has no reads,
-  and MY-BOT, which adjusts to loose players, beats it by +14.5 BB/100. `samples` 300
+  and MY-BOT, which adjusts to loose players, beats it by about +15 BB/100. `samples` 300
   would make it faster.
-- **MY-BOT:** folds the small blind to most raises (about -4 BB/100), and its smallest
-  edges are against the other tight bots (NASH +1.6 to +3.5, FOLDBOT +3.3).
+- **MY-BOT:** level with the trained CFR-7, which takes about +1 to +5 BB/100 from it
+  head to head; folds the small blind to most raises (about -4 BB/100).
 - **BAYES:** hardly ever bluffs, because multiway pots have no single main opponent.
 - **GTO-LITE:** bluffs 30% of weak hands whoever it faces, which loses to callers like
   RIVERRAT; it has no reads.
 - **NASH:** push/fold charts by seat and stack size, not one list each.
-- **CFR-7:** last at every table: it trusts its range guesses and pays off better hands.
-  The real version trains a strategy offline by self-play (a separate program writing a
-  file the bot loads).
+- **CFR-7:** plays a trained strategy heads-up (see the main README) and its original
+  equity version elsewhere; that original version still trusts its range guesses and
+  pays off better hands in multiway pots. A full-table preflop strategy, more hand
+  groups and more bet sizes are the next training steps.

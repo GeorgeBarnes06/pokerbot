@@ -48,13 +48,13 @@
 //!   20, raise rate 0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight
 //!   raiser below 0.08, loose above 0.2, maniac above 0.25, passive below 0.2, folder
 //!   above 0.5, caller below 0.3).
-//! - **Expected result:** 1st in both MY-BOT tables over 50 seeds, against the field
-//!   after its fixes. `configs/my_bot.json` (MONTE sitting out): +73.6 BB/100 ± 5.6,
-//!   average place 1.5. `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat):
-//!   +79.3 ± 3.5, average place 1.2. Ahead in 97 of the 100 runs; it beats every bot
-//!   head to head, by the least against the other tight bots (NASH +2.3 to +3.9,
-//!   FOLDBOT +5.2). Before the field's fixes: +69.4 and +75.3; after the first round
-//!   +58.6 and +64.9; RIVERRAT's raises then gave it more.
+//! - **Expected result:** level with the trained CFR-7 at both MY-BOT tables over 50
+//!   seeds. `configs/my_bot.json` (MONTE sitting out): +33.2 BB/100 ± 5.2 (CFR-7 +35.2).
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +39.5 ± 3.9 (CFR-7
+//!   +46.2). Ahead of CFR-7 in 51 of the 100 runs; CFR-7 takes +0.8 to +5.1 BB/100 from
+//!   it head to head, and it beats every other bot. Before the field's fixes: +69.4 and
+//!   +75.3; after the first round +58.6 and +64.9; RIVERRAT's raises then gave it more
+//!   (+73.6 and +79.3), until CFR-7 was trained.
 //!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a
 //!   ¾-pot bet, a 0.8 c-bet rate, `value_edge` 1.45 and `raise_edge` 1.5 each looked
 //!   better alone, but not together, and none clearly beat the noise. The maniac read

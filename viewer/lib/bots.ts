@@ -14,7 +14,7 @@ export interface BotInfo {
 
 /** The eight models, in the runner's default seat order. */
 export const MODELS: BotInfo[] = [
-  { key: "cfr7", name: "CFR-7", style: "Equity against likely ranges, then a mixed choice by regret matching" },
+  { key: "cfr7", name: "CFR-7", style: "Trained by self-play (CFR) for heads-up spots; equity and regret matching otherwise" },
   { key: "nash", name: "NASH", style: "Push/fold when short; charts and balanced bluffing at one bet size" },
   { key: "monte", name: "MONTE", style: "Monte Carlo equity against likely hands, compared in expected chips" },
   { key: "tilt", name: "TILT", style: "Tight, loosened by a mood that rises with losses and cools each hand" },

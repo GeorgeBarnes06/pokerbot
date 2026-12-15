@@ -21,9 +21,9 @@
 //!   `bb_defend_max_bb` (3).
 //! - **Expected result:** +77.6 BB/100 against `check_call` (5,000 heads-up hands): lower
 //!   than the others, because balanced bluffs lose to a player who never folds, and
-//!   half-pot value bets win less from one. 6th at the 8-bot table (-14.1 BB/100
-//!   over 50 seeds; RIVERRAT's raises cost it most). It folded 87% of its big blinds; defending them helped a little
-//!   (-6.2 to -4.1 over 20 seeds).
+//!   half-pot value bets win less from one. 7th at the 8-bot table (-21.8 BB/100
+//!   over 50 seeds; RIVERRAT's raises and the trained CFR-7 cost it most). It folded
+//!   87% of its big blinds; defending them helped a little (-6.2 to -4.1 over 20 seeds).
 
 use engine::state::Action;
 use engine::view::PlayerView;
