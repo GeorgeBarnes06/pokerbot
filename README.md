@@ -67,55 +67,55 @@ The eight models, `configs/default.json`:
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| CFR-7 | +59.8 | 5.3 | −34.6 | +139.7 | 1.6 |
-| MONTE | +5.7 | 3.7 | −32.8 | +77.7 | 3.5 |
-| RIVERRAT | +3.8 | 5.0 | −55.6 | +94.5 | 4.3 |
-| TILT | −4.0 | 2.2 | −24.9 | +52.4 | 4.1 |
-| FOLDBOT | −8.1 | 1.5 | −20.3 | +25.3 | 4.3 |
-| BAYES | −8.5 | 2.4 | −27.3 | +45.5 | 4.7 |
-| NASH | −21.8 | 1.8 | −47.1 | +17.0 | 6.5 |
-| GTO-LITE | −26.9 | 1.8 | −46.0 | +13.3 | 7.0 |
+| CFR-7 | +54.2 | 4.6 | −17.5 | +98.4 | 1.6 |
+| RIVERRAT | +10.3 | 5.0 | −34.0 | +114.4 | 3.8 |
+| MONTE | +4.4 | 4.0 | −34.1 | +109.9 | 3.8 |
+| TILT | −3.9 | 2.4 | −25.7 | +47.5 | 4.2 |
+| BAYES | −8.5 | 2.4 | −29.6 | +58.4 | 4.8 |
+| FOLDBOT | −9.5 | 1.1 | −20.2 | +12.7 | 4.4 |
+| NASH | −19.2 | 1.8 | −44.8 | +21.0 | 6.1 |
+| GTO-LITE | −27.8 | 1.6 | −49.0 | +3.2 | 7.2 |
 
 CFR-7, playing its trained strategy whenever a hand is heads-up, now wins by a wide
-margin, ahead in 47 of 50 runs; before training it was 7th (−18.1). It takes chips
-from every bot, most from RIVERRAT (+24.6) and GTO-LITE (+13.8). RIVERRAT, which led
-before, falls to third. GTO-LITE, whose bluffs RIVERRAT calls, loses the most.
+margin, ahead in 46 of 50 runs; before training it was 7th (−18.1). It takes chips
+from every bot, most from RIVERRAT (+19.9) and GTO-LITE (+14.6). RIVERRAT, which led
+before, falls to second. GTO-LITE, whose bluffs RIVERRAT calls, loses the most.
 
 MY-BOT against the field, `configs/my_bot.json` (MONTE sits out) and
 `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat):
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| CFR-7 | +35.2 | 5.7 | −20.7 | +113.6 | 2.5 |
-| MY-BOT | +33.2 | 5.2 | −16.0 | +107.6 | 2.3 |
-| TILT | −4.0 | 3.1 | −24.1 | +89.4 | 4.5 |
-| BAYES | −4.4 | 2.2 | −21.0 | +43.2 | 4.2 |
-| FOLDBOT | −6.8 | 2.4 | −23.9 | +97.5 | 4.4 |
-| RIVERRAT | −7.9 | 3.1 | −41.0 | +47.7 | 4.9 |
-| NASH | −14.7 | 2.0 | −38.8 | +27.8 | 5.7 |
-| GTO-LITE | −30.7 | 1.3 | −50.7 | −7.0 | 7.5 |
+| CFR-7 | +37.8 | 5.6 | −19.9 | +120.4 | 2.2 |
+| MY-BOT | +36.4 | 5.5 | −13.2 | +126.6 | 2.0 |
+| TILT | −3.8 | 3.0 | −21.9 | +97.7 | 4.4 |
+| BAYES | −6.5 | 1.8 | −22.0 | +45.3 | 4.5 |
+| FOLDBOT | −7.4 | 1.8 | −22.9 | +34.9 | 4.6 |
+| RIVERRAT | −10.4 | 3.1 | −42.8 | +47.1 | 4.9 |
+| NASH | −17.0 | 1.6 | −40.0 | +19.6 | 5.9 |
+| GTO-LITE | −29.1 | 2.3 | −53.5 | +67.7 | 7.4 |
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| CFR-7 | +46.2 | 5.8 | −17.2 | +151.5 | 2.2 |
-| MY-BOT | +39.5 | 3.9 | −11.6 | +96.8 | 1.8 |
-| RIVERRAT | −1.5 | 4.0 | −38.8 | +88.7 | 4.4 |
-| TILT | −3.8 | 2.5 | −20.4 | +50.7 | 4.1 |
-| BAYES | −11.1 | 1.5 | −28.6 | +19.8 | 4.6 |
-| MONTE | −17.0 | 2.3 | −42.3 | +29.3 | 5.6 |
-| NASH | −22.0 | 1.5 | −42.0 | +8.2 | 6.1 |
-| GTO-LITE | −30.2 | 2.3 | −50.1 | +33.1 | 7.2 |
+| MY-BOT | +43.0 | 5.1 | −13.1 | +128.9 | 1.8 |
+| CFR-7 | +42.4 | 6.0 | −16.7 | +141.7 | 2.2 |
+| RIVERRAT | −3.2 | 4.3 | −41.2 | +91.3 | 4.6 |
+| TILT | −5.9 | 2.2 | −24.2 | +51.1 | 4.3 |
+| BAYES | −9.8 | 1.9 | −28.0 | +48.4 | 4.6 |
+| MONTE | −18.0 | 2.1 | −44.4 | +22.1 | 5.6 |
+| NASH | −19.6 | 2.0 | −41.0 | +22.1 | 5.8 |
+| GTO-LITE | −28.9 | 2.5 | −49.3 | +31.9 | 7.1 |
 
-CFR-7 and MY-BOT are level: CFR-7 averages a little more, but within the error, and
-MY-BOT finishes ahead of it in 25 and 26 of the 50 runs. Head to head CFR-7 takes
-+5.1 and +0.8 BB/100 from MY-BOT. MY-BOT still beats every other bot. Heads-up
+CFR-7 and MY-BOT are level: the gap between them is far inside the error at both
+tables, and MY-BOT finishes ahead of CFR-7 in 26 and 29 of the 50 runs. Head to head
+CFR-7 takes +3.8 BB/100 from MY-BOT at one table and MY-BOT takes +1.8 at the other. MY-BOT still beats every other bot. Heads-up
 (`configs/duel.json`), CFR-7 beats MONTE by +35.3 ± 1.6, ahead in all 50 runs (before
 training, MONTE edged it by +4.5). Against `check_call` heads-up, every bot wins.
 
 How the field got here: once MY-BOT was done the other models were made harder
 (RIVERRAT's calls and value raises, big blind defence for NASH, GTO-LITE and BAYES),
 which first cut MY-BOT's lead from about +70 to about +60 BB/100 and then, as RIVERRAT
-fed it chips, raised it to about +75. Training CFR-7 then took MY-BOT to about +35.
+fed it chips, raised it to about +75. Training CFR-7 then took MY-BOT to about +36 to +43.
 
 ### The trained strategy
 

@@ -49,10 +49,10 @@
 //!   raiser below 0.08, loose above 0.2, maniac above 0.25, passive below 0.2, folder
 //!   above 0.5, caller below 0.3).
 //! - **Expected result:** level with the trained CFR-7 at both MY-BOT tables over 50
-//!   seeds. `configs/my_bot.json` (MONTE sitting out): +33.2 BB/100 ± 5.2 (CFR-7 +35.2).
-//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +39.5 ± 3.9 (CFR-7
-//!   +46.2). Ahead of CFR-7 in 51 of the 100 runs; CFR-7 takes +0.8 to +5.1 BB/100 from
-//!   it head to head, and it beats every other bot. Before the field's fixes: +69.4 and
+//!   seeds. `configs/my_bot.json` (MONTE sitting out): +36.4 BB/100 ± 5.5 (CFR-7 +37.8).
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +43.0 ± 5.1 (CFR-7
+//!   +42.4). Ahead of CFR-7 in 55 of the 100 runs; head to head they trade a few
+//!   BB/100 (-3.8 to +1.8), and it beats every other bot. Before the field's fixes: +69.4 and
 //!   +75.3; after the first round +58.6 and +64.9; RIVERRAT's raises then gave it more
 //!   (+73.6 and +79.3), until CFR-7 was trained.
 //!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a

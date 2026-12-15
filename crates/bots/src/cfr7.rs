@@ -33,9 +33,9 @@
 //! - **Expected result:** +211.1 BB/100 against `check_call` (original version, 5 ×
 //!   5,000 heads-up hands). With the trained strategy (10 million iterations), over 50
 //!   seeds: heads-up it beats MONTE by +35.3 ± 1.6 (ahead in all 50 runs; the original
-//!   lost by -4.5); 1st at the 8-bot table (+59.8 ± 5.3; the original was 7th, -18.1);
-//!   level with MY-BOT at its tables (+35.2 and +46.2, against MY-BOT's +33.2 and
-//!   +39.5), taking +0.8 to +5.1 BB/100 from it head to head. 30 million iterations
+//!   lost by -4.5); 1st at the 8-bot table (+54.2 ± 4.6; the original was 7th, -18.1);
+//!   level with MY-BOT at its tables (+37.8 and +42.4, against MY-BOT's +36.4 and
+//!   +43.0); head to head they trade a few BB/100 (-1.8 to +3.8). 30 million iterations
 //!   did worse against this field (duel +30.7, 8-bot table +62.3 over 20 seeds) and 2
 //!   million worse again (+10.5, +60.8). The original alone: the raising-war limit
 //!   helped a little (-22.0 to -17.1 over 20 seeds); a margin on calls, tighter opens

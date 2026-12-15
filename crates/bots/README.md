@@ -122,8 +122,7 @@ against steals (no gain). These are the known gaps.
 - **MONTE:** wins by playing nearly half its hands against tight bots; it has no reads,
   and MY-BOT, which adjusts to loose players, beats it by about +15 BB/100. `samples` 300
   would make it faster.
-- **MY-BOT:** level with the trained CFR-7, which takes about +1 to +5 BB/100 from it
-  head to head; folds the small blind to most raises (about -4 BB/100).
+- **MY-BOT:** level with the trained CFR-7 (head to head they trade a few BB/100); folds the small blind to most raises (about -4 BB/100).
 - **BAYES:** hardly ever bluffs, because multiway pots have no single main opponent.
 - **GTO-LITE:** bluffs 30% of weak hands whoever it faces, which loses to callers like
   RIVERRAT; it has no reads.
