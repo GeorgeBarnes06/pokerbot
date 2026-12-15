@@ -6,7 +6,9 @@
 //!
 //! - **Idea:** A loose, passive player (a "calling station"). Preflop it calls with a wide
 //!   `PLAYABLE` range (and completes the small blind with anything) and never raises.
-//!   Postflop it bets only two pair or better; otherwise it checks when it can, calls
+//!   Postflop it bets only two pair or better, and raises a bet with two pair or better
+//!   that the board doesn't give everyone (up to `max_raises` per street); otherwise it
+//!   checks when it can, calls
 //!   with top pair or better, calls smaller bets with any pair of its own, and chases
 //!   flush and straight draws (paying less on the turn, with one card to come); with
 //!   nothing, it folds.
@@ -14,12 +16,13 @@
 //! - **Remembers between hands (`observe`):** nothing; every hand is played on its own.
 //! - **Parameters to tune:** the `PLAYABLE` list, the pot-odds call limits
 //!   `max_call_fraction` (0.4, top pair or better), `weak_pair_call_fraction` (0.25),
-//!   `draw_call_fraction` (0.35 on the flop), `turn_draw_call_fraction` (0.2), and
-//!   `bet_fraction` (0.5).
+//!   `draw_call_fraction` (0.35 on the flop), `turn_draw_call_fraction` (0.2),
+//!   `bet_fraction` (0.5), `raise_fraction` (0.75) and `max_raises` (2).
 //! - **Expected result:** beats `check_call` (+65.4 BB/100 heads-up) by betting its strong
-//!   hands into it. 2nd at the 8-bot table (+15.8 BB/100 over 50 seeds, behind MONTE);
-//!   it was last (-24.3 over 20 seeds) before its calls were limited by hand strength
-//!   and street. Heads-up against FOLDBOT it's about even (+2.2 BB/100 over 5,000 hands,
+//!   hands into it. 1st at the 8-bot table (+39.9 BB/100 over 50 seeds): it was last
+//!   (-24.3 over 20 seeds) before its calls were limited by hand strength and street
+//!   (+15.8), and raising its strong hands added more (+18.1 to +28.5 over 20 seeds).
+//!   MY-BOT still beats it. Heads-up against FOLDBOT it's about even (+2.2 BB/100 over 5,000 hands,
 //!   within noise): FOLDBOT folds most small blinds.
 
 use engine::evaluator::HandCategory;
@@ -53,6 +56,8 @@ pub struct RiverRat {
     draw_call_fraction: f64, // largest call while chasing a draw on the flop
     turn_draw_call_fraction: f64, // ...and on the turn, with one card to come
     bet_fraction: f64,      // bet size with two pair or better, as a share of the pot
+    raise_fraction: f64,    // raise size facing a bet with two pair or better
+    max_raises: usize,      // raises only while the street has fewer raises than this
 }
 
 impl RiverRat {
@@ -64,6 +69,8 @@ impl RiverRat {
             draw_call_fraction: 0.35,
             turn_draw_call_fraction: 0.2,
             bet_fraction: 0.5,
+            raise_fraction: 0.75,
+            max_raises: 2,
         }
     }
 }
@@ -118,7 +125,19 @@ impl RiverRat {
             self.turn_draw_call_fraction
         };
 
-        let (label, action) = if view.to_call == 0 && strong {
+        // Two pair or better that the board alone doesn't give everyone.
+        let improves_board = strong && beats_the_board(view);
+
+        let (label, action) = if view.to_call > 0
+            && improves_board
+            && kit::raises_this_street(view) < self.max_raises
+        {
+            // Facing a bet with a real strong hand: raise for value instead of just calling.
+            (
+                "two pair or better, raise",
+                kit::raise_pot_fraction(view, self.raise_fraction),
+            )
+        } else if view.to_call == 0 && strong {
             (
                 "two pair or better",
                 kit::raise_pot_fraction(view, self.bet_fraction),
@@ -155,6 +174,31 @@ fn has_own_pair_or_better(view: &PlayerView) -> bool {
     }
 }
 
+/// Your hand is in a better category than the board alone: two pair where the board has
+/// one pair, a set on an unpaired board, and so on. A hand the board makes for everyone
+/// isn't worth raising.
+fn beats_the_board(view: &PlayerView) -> bool {
+    let mine = kit::made_hand(view).expect("postflop always has a board");
+    let board = if view.board.len() == 5 {
+        engine::evaluator::evaluate_best(&view.board).category
+    } else {
+        // Fewer than five cards: only pairs, two pair, trips or quads can be on the board.
+        let mut counts = [0u8; 15];
+        for card in &view.board {
+            counts[card.rank.get_rank() as usize] += 1;
+        }
+        let pairs = counts.iter().filter(|&&c| c == 2).count();
+        match counts.iter().max().copied().unwrap_or(0) {
+            4 => HandCategory::FourOfAKind,
+            3 => HandCategory::ThreeOfAKind,
+            2 if pairs >= 2 => HandCategory::TwoPair,
+            2 => HandCategory::OnePair,
+            _ => HandCategory::HighCard,
+        }
+    };
+    mine.category > board
+}
+
 impl Bot for RiverRat {
     fn decide(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
         if view.board.is_empty() {
@@ -162,5 +206,49 @@ impl Bot for RiverRat {
         } else {
             self.postflop(view, notes)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use engine::card::Card;
+    use engine::state::{Blinds, GameState, Player};
+
+    use super::*;
+
+    fn view_with(hole: &str, board: &str) -> PlayerView {
+        let players = (0..2)
+            .map(|seat| Player::new(seat, format!("P{seat}"), 1000))
+            .collect();
+        let blinds = Blinds {
+            small: 5,
+            big: 10,
+            ante: 0,
+        };
+        let mut state = GameState::new(players, 0, blinds);
+        state.start_hand(1);
+        let mut view = state.current_view(&[]).unwrap();
+        let parse = |text: &str| -> Vec<Card> {
+            text.split_whitespace()
+                .map(|c| c.parse().unwrap())
+                .collect()
+        };
+        let hole = parse(hole);
+        view.hole_cards = [hole[0], hole[1]];
+        view.board = parse(board);
+        view
+    }
+
+    #[test]
+    fn only_raises_hands_the_board_does_not_give_everyone() {
+        // Two pair with both hole cards, and a set: better than the board.
+        assert!(beats_the_board(&view_with("Ah 7d", "As 7c 2d")));
+        assert!(beats_the_board(&view_with("2h 2s", "As 7c 2d")));
+        // Two pair made by the board's pair plus a pocket pair: still better.
+        assert!(beats_the_board(&view_with("9h 9s", "As Ac 2d")));
+        // Two pair on the board, a small kicker: everyone has it.
+        assert!(!beats_the_board(&view_with("3h 4s", "As Ac 7d 7c")));
+        // A straight on the river board: the board plays.
+        assert!(!beats_the_board(&view_with("2h 3s", "Ts Jc Qd Kh Ad")));
     }
 }

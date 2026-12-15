@@ -19,7 +19,7 @@ export const MODELS: BotInfo[] = [
   { key: "monte", name: "MONTE", style: "Monte Carlo equity against likely hands, compared in expected chips" },
   { key: "tilt", name: "TILT", style: "Tight, loosened by a mood that rises with losses and cools each hand" },
   { key: "gto_lite", name: "GTO-LITE", style: "Range charts, two bet sizes, random mixing in close spots" },
-  { key: "riverrat", name: "RIVERRAT", style: "Loose and passive: calls a lot and chases draws to the river" },
+  { key: "riverrat", name: "RIVERRAT", style: "Loose: calls a lot, chases draws to the river, raises only strong hands" },
   { key: "foldbot", name: "FOLDBOT", style: "Very tight: plays about 6% of hands, bets strong ones, folds the rest" },
   { key: "bayes", name: "BAYES", style: "Learns each opponent; calls loose raisers, bluffs players who fold" },
 ].map((bot) => ({ ...bot, color: `var(--bot-${bot.key})` }));

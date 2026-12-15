@@ -6,7 +6,7 @@ Eight models, one file each, all playing the format from the reference site:
 | File | Name | How it plays |
 |---|---|---|
 | `src/foldbot.rs` | FOLDBOT | Very tight: plays about 6% of hands, bets strong hands, folds the rest |
-| `src/riverrat.rs` | RIVERRAT | Loose and passive: calls with about 20% of hands, chases draws |
+| `src/riverrat.rs` | RIVERRAT | Loose: calls with about 20% of hands, chases draws, raises only strong hands |
 | `src/tilt.rs` | TILT | FOLDBOT's style, loosened by a mood that `observe` updates after losses |
 | `src/monte.rs` | MONTE | Monte Carlo equity against likely hands, compared in expected chips |
 | `src/gto_lite.rs` | GTO-LITE | Range charts, two bet sizes, `rng` mixing in close spots |
@@ -108,14 +108,18 @@ chart, the equity bar, the message trace and the opening book are still to build
 
 Each model has been improved, and a second round made the field harder once MY-BOT
 was done (RIVERRAT's calls, big blind defence for NASH, GTO-LITE and BAYES, CFR-7's
-raising wars). These are the known gaps.
+raising wars), and a third taught RIVERRAT to raise its strong hands. Tried and
+dropped, each measured over 20 seeds: GTO-LITE bluffing only heads-up or only with
+draws, or folding top pair to big bets (all worse); MY-BOT re-raising the small blind
+against steals (no gain). These are the known gaps.
 
 - **FOLDBOT:** play draws (`has_flush_draw`, `has_straight_draw`), use position, raise
   very strong hands, and stop folding the small blind heads-up.
-- **RIVERRAT:** never raises, so its strong hands win less than they could.
+- **RIVERRAT:** never raises before the flop, and doesn't bet draws; MY-BOT beats it
+  by reading it as a caller.
 - **TILT:** tune `cool_down`, which sets how long a mood lasts.
 - **MONTE:** wins by playing nearly half its hands against tight bots; it has no reads,
-  and MY-BOT, which adjusts to loose players, beats it by +16.5 BB/100. `samples` 300
+  and MY-BOT, which adjusts to loose players, beats it by +14.5 BB/100. `samples` 300
   would make it faster.
 - **MY-BOT:** folds the small blind to most raises (about -4 BB/100), and its smallest
   edges are against the other tight bots (NASH +1.6 to +3.5, FOLDBOT +3.3).

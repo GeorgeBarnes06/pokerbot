@@ -43,7 +43,7 @@ viewer/     Next.js app: benchmarks, style map, head-to-head grid, live tables, 
 | Config name | Bot | How it plays |
 |---|---|---|
 | `foldbot` | FOLDBOT | Very tight: plays about 6% of hands, bets strong hands, folds the rest |
-| `riverrat` | RIVERRAT | Loose and passive: calls with about 20% of hands and chases draws to the river |
+| `riverrat` | RIVERRAT | Loose: calls with about 20% of hands, chases draws to the river, raises only strong hands |
 | `tilt` | TILT | FOLDBOT's style, loosened by a mood that rises with losses and cools each hand |
 | `monte` | MONTE | Monte Carlo equity against likely hands; bets, calls or folds by expected chips |
 | `gto_lite` | GTO-LITE | Range charts, two bet sizes, and random mixing in close spots |
@@ -65,52 +65,56 @@ The eight models, `configs/default.json`:
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MONTE | +30.7 | 2.9 | −15.2 | +93.7 | 2.1 |
-| RIVERRAT | +15.8 | 2.3 | −11.0 | +42.4 | 2.8 |
-| TILT | +0.5 | 2.7 | −20.2 | +58.0 | 4.3 |
-| BAYES | −3.9 | 3.0 | −38.1 | +58.5 | 5.0 |
-| FOLDBOT | −4.8 | 1.9 | −22.9 | +45.4 | 4.7 |
-| NASH | −4.8 | 2.3 | −36.5 | +46.2 | 5.0 |
-| GTO-LITE | −10.6 | 2.9 | −37.6 | +37.4 | 5.7 |
-| CFR-7 | −22.9 | 4.7 | −69.8 | +73.5 | 6.5 |
+| RIVERRAT | +39.9 | 7.0 | −45.0 | +129.4 | 2.9 |
+| MONTE | +25.8 | 5.1 | −28.4 | +123.6 | 2.6 |
+| TILT | +0.6 | 3.2 | −28.3 | +81.4 | 4.1 |
+| FOLDBOT | −4.6 | 1.7 | −20.9 | +23.4 | 4.2 |
+| BAYES | −6.9 | 2.8 | −29.0 | +52.1 | 4.9 |
+| NASH | −14.1 | 2.1 | −44.8 | +37.8 | 5.3 |
+| CFR-7 | −18.1 | 5.1 | −78.5 | +79.8 | 5.6 |
+| GTO-LITE | −22.6 | 3.3 | −46.1 | +77.1 | 6.4 |
 
-MONTE wins clearly by playing nearly half its hands against a field that folds too
-often. RIVERRAT, still a calling station but one that no longer pays any price to see
-a card, comes second. CFR-7 swings the most and loses the most.
+RIVERRAT now comes first: still a calling station, but one that no longer pays any
+price to see a card and raises its strong hands, which the tight bots pay off. MONTE,
+playing nearly half its hands against a field that folds too often, is second. CFR-7
+swings the most; GTO-LITE, whose bluffs RIVERRAT calls, loses the most.
 
 MY-BOT against the field, `configs/my_bot.json` (MONTE sits out) and
 `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat):
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MY-BOT | +58.6 | 4.6 | −14.4 | +125.1 | 1.5 |
-| RIVERRAT | +1.0 | 1.7 | −28.0 | +26.1 | 3.8 |
-| TILT | +0.1 | 3.4 | −18.5 | +114.5 | 4.5 |
-| NASH | −0.1 | 2.3 | −25.7 | +40.2 | 4.1 |
-| FOLDBOT | −0.8 | 2.8 | −23.2 | +67.7 | 4.2 |
-| BAYES | −1.3 | 2.4 | −21.8 | +49.1 | 4.4 |
-| GTO-LITE | −13.0 | 2.1 | −34.3 | +36.6 | 5.8 |
-| CFR-7 | −44.4 | 2.8 | −76.7 | +28.1 | 7.6 |
+| MY-BOT | +73.6 | 5.6 | −14.4 | +145.7 | 1.5 |
+| RIVERRAT | +7.5 | 4.2 | −42.3 | +87.4 | 3.8 |
+| TILT | +0.2 | 3.9 | −22.5 | +114.1 | 4.3 |
+| BAYES | −3.5 | 2.4 | −28.3 | +54.3 | 4.2 |
+| FOLDBOT | −4.6 | 2.5 | −23.6 | +71.9 | 4.3 |
+| NASH | −6.4 | 2.3 | −35.1 | +33.1 | 4.5 |
+| GTO-LITE | −24.4 | 2.8 | −50.2 | +42.7 | 6.3 |
+| CFR-7 | −42.4 | 4.0 | −82.8 | +67.1 | 7.2 |
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MY-BOT | +64.9 | 4.9 | −22.5 | +136.0 | 1.5 |
-| TILT | +6.2 | 3.8 | −19.2 | +103.6 | 3.8 |
-| RIVERRAT | −2.5 | 2.0 | −26.0 | +40.0 | 4.2 |
-| MONTE | −2.9 | 3.5 | −37.9 | +55.2 | 4.7 |
-| NASH | −7.1 | 2.0 | −31.4 | +20.7 | 4.4 |
-| BAYES | −8.2 | 1.8 | −27.2 | +23.1 | 4.8 |
-| GTO-LITE | −15.0 | 2.6 | −48.0 | +32.0 | 5.6 |
-| CFR-7 | −35.4 | 3.8 | −76.9 | +53.9 | 7.0 |
+| MY-BOT | +79.3 | 3.5 | +31.8 | +134.8 | 1.2 |
+| RIVERRAT | +12.1 | 4.7 | −43.8 | +111.2 | 3.4 |
+| TILT | +1.5 | 3.4 | −26.8 | +85.3 | 4.0 |
+| MONTE | −4.8 | 3.1 | −46.2 | +45.6 | 4.4 |
+| BAYES | −9.9 | 2.0 | −31.4 | +26.8 | 4.8 |
+| NASH | −14.8 | 1.9 | −45.1 | +16.5 | 4.9 |
+| GTO-LITE | −25.3 | 3.0 | −54.8 | +61.2 | 6.3 |
+| CFR-7 | −38.1 | 3.0 | −74.0 | +24.3 | 7.0 |
 
-MY-BOT finishes first in both, ahead in 96 of the 100 runs, and beats every bot head to
-head. Its smallest edges are against the other tight bots (NASH +1.6 to +3.5 BB/100,
-FOLDBOT +3.3); its biggest against CFR-7 (+19) and MONTE (+17). Heads-up
+MY-BOT finishes first in both, ahead in 97 of the 100 runs, and beats every bot head to
+head. Its smallest edges are against the other tight bots (NASH +2.3 to +3.9 BB/100,
+FOLDBOT +5.2); its biggest against CFR-7 (+19 to +22) and RIVERRAT (+17 to +20), whose
+raises it reads as a caller's. Heads-up
 (`configs/duel.json`), MONTE edges CFR-7 by +4.5 ± 2.6. Against `check_call` heads-up,
 every bot wins.
 
 The field was made harder once MY-BOT was done (see "Where next" for what was changed):
-MY-BOT's lead fell from about +70 to about +60 BB/100.
+MY-BOT's lead fell from about +70 to about +60 BB/100. Teaching RIVERRAT to raise its
+strong hands then took it to first at the main table, but gave MY-BOT more chips
+(about +60 to about +75): the tight bots pay RIVERRAT, and MY-BOT doesn't.
 
 What made MY-BOT win, each step measured over 10 to 20 seeds:
 
@@ -133,12 +137,14 @@ tweaks to it now gain a few BB/100 each. The bigger steps, roughly in order:
 - **A trained strategy.** The real version of CFR-7: a separate program that plays
   millions of hands against itself on a simplified game and writes a strategy file
   the bot loads. Weeks of work, and the most likely way to beat MY-BOT.
-- **An even harder field.** One round of fixes is done: RIVERRAT stopped overpaying
-  (-24 to +16 BB/100), NASH, GTO-LITE and BAYES defend their big blinds, and CFR-7
-  avoids raising wars. The remaining gaps are listed in
-  [crates/bots/README.md](crates/bots/README.md).
-- **MY-BOT's remaining leaks:** the small blind (about -4 BB/100 folding to raises)
-  and folding after the flop to bets that turn out to be bluffs.
+- **An even harder field.** Two rounds of fixes are done: RIVERRAT stopped overpaying
+  (-24 to +16 BB/100) and raises its strong hands (to +40), NASH, GTO-LITE and BAYES
+  defend their big blinds, and CFR-7 avoids raising wars. A stronger bot isn't
+  always a harder field: RIVERRAT's raises made MY-BOT win more. The remaining gaps
+  are listed in [crates/bots/README.md](crates/bots/README.md).
+- **MY-BOT's remaining leaks:** the small blind (about -4 BB/100 folding to raises;
+  re-raising steals from it gained nothing) and folding after the flop to bets that
+  turn out to be bluffs.
 - **Viewer:** a page per bot, benchmark history over time, filters for the hand list.
 
 The design guide, rules every bot must follow (legal moves, seeded randomness,

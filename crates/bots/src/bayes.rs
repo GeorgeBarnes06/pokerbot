@@ -24,7 +24,7 @@
 //!   `bet_fraction` (0.66), `big_bet_fraction` (1.0), `max_call_fraction` (0.3),
 //!   `bb_defend_max_bb` (3), and the five hand lists.
 //! - **Expected result:** +241.3 BB/100 against `check_call` (5,000 heads-up hands; it
-//!   never folds, so BAYES never bluffs it). Mid-table in the 8-bot table (-3.9 BB/100
+//!   never folds, so BAYES never bluffs it). Mid-table in the 8-bot table (-6.9 BB/100
 //!   over 50 seeds); defending the big blind helped a little (+3.8 to +6.8 over 20 seeds).
 
 use std::collections::HashMap;

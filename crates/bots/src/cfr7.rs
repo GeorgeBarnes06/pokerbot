@@ -22,7 +22,7 @@
 //! - **Parameters to tune:** `samples` (500), `bet_fraction` (0.66), `assumed_fold`
 //!   (0.30, halved per raise), `war_equity` (0.55), and the two range lists.
 //! - **Expected result:** +211.1 BB/100 against `check_call` (5 × 5,000 heads-up hands).
-//!   Last at the 8-bot table (-22.9 BB/100 ± 4.7 over 50 seeds) and at MY-BOT's (-44.4):
+//!   7th at the 8-bot table (-18.1 BB/100 ± 5.1 over 50 seeds), last at MY-BOT's (-42.4):
 //!   it takes its range guesses at face value, so it pays off better hands. The
 //!   raising-war limit helped a little (-22.0 to -17.1 over 20 seeds); a margin on
 //!   calls, tighter opens and wider ranges after the flop all did worse. An
