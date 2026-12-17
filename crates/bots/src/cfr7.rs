@@ -34,8 +34,8 @@
 //!   5,000 heads-up hands). With the trained strategy (10 million iterations), over 50
 //!   seeds: heads-up it beats MONTE by +35.3 ± 1.6 (ahead in all 50 runs; the original
 //!   lost by -4.5); 1st at the 8-bot table (+54.2 ± 4.6; the original was 7th, -18.1);
-//!   level with MY-BOT at its tables (+37.8 and +42.4, against MY-BOT's +36.4 and
-//!   +43.0); head to head they trade a few BB/100 (-1.8 to +3.8). 30 million iterations
+//!   2nd at MY-BOT's tables (+24.3 and +36.8, against MY-BOT's +44.3 and +50.5, once
+//!   MY-BOT raised its frequent re-raises; level before that). 30 million iterations
 //!   did worse against this field (duel +30.7, 8-bot table +62.3 over 20 seeds) and 2
 //!   million worse again (+10.5, +60.8). The original alone: the raising-war limit
 //!   helped a little (-22.0 to -17.1 over 20 seeds); a margin on calls, tighter opens

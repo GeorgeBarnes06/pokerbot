@@ -20,7 +20,11 @@
 //!   tight raiser), and from the big blind also `BB_DEFEND` against a raise of at most
 //!   `bb_defend_max_bb`; folds the rest. Facing a re-raise: AA and KK raise again, QQ
 //!   and AK call (raise again against a maniac), JJ, TT and AQ call against a loose
-//!   re-raiser, everything else folds.
+//!   re-raiser, everything else folds. Re-raised by a light re-raiser (re-raises more
+//!   than `light_reraiser_above` of single raises, like CFR-7 at about 23%): raises
+//!   again with `VS_LIGHT_4BET`, and with every hand it opens from late position too if
+//!   they fold to that more than `bluff_4bet_above` of the time (CFR-7 folds about
+//!   80%); otherwise calls with those hands.
 //! - **Postflop:** equity against the opponents' likely hands: `STRONG_RANGE` after a
 //!   re-raise or a bet from a tight or passive player, `RAISER_RANGE` against a raiser,
 //!   `CALLER_RANGE` against players who called a preflop raise, any two cards otherwise.
@@ -33,7 +37,8 @@
 //!   pot, amount to call, current bet, the hand's action history and who is still in.
 //! - **Remembers between hands (`observe`):** per opponent name: hands dealt, preflop
 //!   raises, postflop actions and how many were bets or raises, bets faced after the
-//!   flop and folds to them. Each rate starts at a prior worth `prior_hands` hands.
+//!   flop and folds to them, single raises faced before the flop and re-raises of
+//!   them, re-raises raised again and folds to that. Each rate starts at a prior worth `prior_hands` hands.
 //!   Uses: always c-bet and bluff the turn against players who fold a lot; never bluff
 //!   and bet bigger (and thinner) into players who rarely fold; give tight raisers and
 //!   passive bettors credit for strong hands; re-raise loose raisers lighter. Against
@@ -45,14 +50,18 @@
 //!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66),
 //!   `big_bet_fraction` (1.0), `value_edge` (1.3), `raise_edge` (1.7), `call_margin`
 //!   (0.08), `cbet_bluff_rate` (0.5), `bb_defend_max_bb` (3); the priors (`prior_hands`
-//!   20, raise rate 0.12, aggression 0.3, fold rate 0.4) and the type thresholds (tight
-//!   raiser below 0.08, loose above 0.2, maniac above 0.25, passive below 0.2, folder
-//!   above 0.5, caller below 0.3).
-//! - **Expected result:** level with the trained CFR-7 at both MY-BOT tables over 50
-//!   seeds. `configs/my_bot.json` (MONTE sitting out): +36.4 BB/100 ± 5.5 (CFR-7 +37.8).
-//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +43.0 ± 5.1 (CFR-7
-//!   +42.4). Ahead of CFR-7 in 55 of the 100 runs; head to head they trade a few
-//!   BB/100 (-3.8 to +1.8), and it beats every other bot. Before the field's fixes: +69.4 and
+//!   20, raise rate 0.12, aggression 0.3, fold rate 0.4, re-raise rate 0.04, fold to a
+//!   raise over a re-raise 0.5) and the type thresholds (tight raiser below 0.08, loose
+//!   above 0.2, maniac above 0.25, passive below 0.2, folder above 0.5, caller below
+//!   0.3, light re-raiser above 0.12, raised again light above 0.65).
+//! - **Expected result:** 1st at both MY-BOT tables over 50 seeds.
+//!   `configs/my_bot.json` (MONTE sitting out): +44.3 BB/100 ± 5.5 (CFR-7 +24.3).
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +50.5 ± 5.3 (CFR-7
+//!   +36.8). Ahead of CFR-7 in 59 of the 100 runs; head to head it takes +4.9 and +7.9
+//!   BB/100 from it, and it beats every other bot. Raising CFR-7's light re-raises
+//!   again took it from level (+36.4 and +43.0; on 50 other seeds +2.8 and +4.1);
+//!   calling them wider instead was about even, and playing the trained strategy
+//!   heads-up did worse (+27.1 and +38.1, with or without shifting it by the reads). Before the field's fixes: +69.4 and
 //!   +75.3; after the first round +58.6 and +64.9; RIVERRAT's raises then gave it more
 //!   (+73.6 and +79.3), until CFR-7 was trained.
 //!   Tuning (10 to 20 seeds per setting): `call_margin` 0.08 beat 0.03 and 0.0; a
@@ -103,6 +112,8 @@ const BLUFF_3BET: &[&str] = &["A5s", "A4s", "A3s"];
 /// Also re-raised against a maniac's raise (they raise far too many hands).
 #[rustfmt::skip]
 const VS_MANIAC_3BET: &[&str] = &["JJ", "TT", "99", "AQs", "AQo", "AJs", "KQs"];
+/// Raised again against a re-raise from someone who re-raises light.
+const VS_LIGHT_4BET: &[&str] = &["AA", "KK", "QQ", "JJ", "AKs", "AKo", "AQs"];
 /// Also called against a maniac's raise.
 #[rustfmt::skip]
 const VS_MANIAC_CALL: &[&str] = &[
@@ -152,15 +163,21 @@ struct OpponentStats {
     postflop_aggressive: u32, // ...that were bets or raises
     faced_bet: u32,           // times they faced a bet after the flop
     folded_to_bet: u32,       // ...and folded
+    faced_one_raise: u32,     // times they acted before the flop facing exactly one raise
+    reraised: u32,            // ...and re-raised
+    faced_4bet: u32,          // times their re-raise was raised again
+    folded_to_4bet: u32,      // ...and they folded
 }
 
 /// What the numbers say about one opponent, each blended with a prior so a few hands
 /// don't swing it.
 #[derive(Clone, Copy, Debug)]
 struct Read {
-    raise_rate: f64, // share of hands raised preflop
-    aggression: f64, // share of postflop actions that are bets or raises
-    fold_rate: f64,  // share of postflop bets folded to
+    raise_rate: f64,   // share of hands raised preflop
+    aggression: f64,   // share of postflop actions that are bets or raises
+    fold_rate: f64,    // share of postflop bets folded to
+    reraise_rate: f64, // share of single raises they re-raise before the flop
+    fold_to_4bet: f64, // share of raises over their re-raise that they fold to
 }
 
 /// Where this seat acts from: the later, the more hands it can play.
@@ -236,17 +253,21 @@ pub struct MyBot {
     cbet_bluff_rate: f64,  // how often a missed preflop raiser bets the flop heads-up
 
     // Reads
-    prior_hands: f64,        // how many pretend hands each prior is worth
-    prior_raise_rate: f64,   // assumed preflop raise rate with no data
-    prior_aggression: f64,   // assumed postflop aggression with no data
-    prior_fold_rate: f64,    // assumed fold-to-bet rate with no data
-    tight_raiser_below: f64, // raise rate below which a raise means a strong hand
-    loose_raiser_above: f64, // raise rate above which raises are often light
-    maniac_above: f64,       // raise rate above which raises are mostly light
-    bb_defend_max_bb: f64,   // the big blind defends BB_DEFEND against raises up to this
-    passive_below: f64,      // aggression below which a bet means a strong hand
-    folder_above: f64,       // fold rate above which it bluffs them
-    caller_below: f64,       // fold rate below which it never bluffs and bets bigger
+    prior_hands: f64,          // how many pretend hands each prior is worth
+    prior_raise_rate: f64,     // assumed preflop raise rate with no data
+    prior_aggression: f64,     // assumed postflop aggression with no data
+    prior_fold_rate: f64,      // assumed fold-to-bet rate with no data
+    tight_raiser_below: f64,   // raise rate below which a raise means a strong hand
+    loose_raiser_above: f64,   // raise rate above which raises are often light
+    maniac_above: f64,         // raise rate above which raises are mostly light
+    bb_defend_max_bb: f64,     // the big blind defends BB_DEFEND against raises up to this
+    passive_below: f64,        // aggression below which a bet means a strong hand
+    folder_above: f64,         // fold rate above which it bluffs them
+    caller_below: f64,         // fold rate below which it never bluffs and bets bigger
+    prior_reraise_rate: f64,   // assumed re-raise rate with no data
+    light_reraiser_above: f64, // re-raise rate above which re-raises are often light
+    prior_fold_to_4bet: f64,   // assumed fold rate to a raise over a re-raise
+    bluff_4bet_above: f64,     // fold-to-4bet rate above which it raises light re-raisers light
 }
 
 impl MyBot {
@@ -274,6 +295,10 @@ impl MyBot {
             passive_below: 0.2,
             folder_above: 0.5,
             caller_below: 0.3,
+            prior_reraise_rate: 0.04,
+            light_reraiser_above: 0.12,
+            prior_fold_to_4bet: 0.5,
+            bluff_4bet_above: 0.65,
             seat: None,
             opponents: HashMap::new(),
         }
@@ -360,6 +385,32 @@ impl MyBot {
                 let loose = raise_rate > self.loose_raiser_above;
                 let maniac = raise_rate > self.maniac_above;
                 let reraise_to = (self.reraise_multiple * view.current_bet as f64) as u64;
+                // Re-raised by someone who re-raises single raises far too often (like
+                // CFR-7, about one time in four): their range is wide, so raise again
+                // with the top and call with the hands that open.
+                let reraiser = self.last_raiser(view).map(|name| self.read(name));
+                let light = raises == 2
+                    && reraiser.is_some_and(|r| r.reraise_rate > self.light_reraiser_above);
+                if light {
+                    // If they also fold to another raise often enough (CFR-7 folds about
+                    // 80%), raise again with every hand it opens: risking about 1.8 to win
+                    // 1, that pays when they fold over 63%. Otherwise call with those hands.
+                    let folds = reraiser.is_some_and(|r| r.fold_to_4bet > self.bluff_4bet_above);
+                    let playable = Self::opens(hand, Position::Late);
+                    let action = if VS_LIGHT_4BET.contains(&hand) || (folds && playable) {
+                        kit::raise_to(view, reraise_to)
+                    } else if playable {
+                        kit::check_or_call(view)
+                    } else {
+                        kit::check_or_fold(view)
+                    };
+                    notes.push(format!(
+                        "{hand_name} from {}, re-raised by a light re-raiser: {}",
+                        position.name(),
+                        kit::describe(action)
+                    ));
+                    return action;
+                }
                 match hand {
                     "AA" | "KK" => kit::raise_to(view, reraise_to),
                     "QQ" | "AKs" | "AKo" if maniac => kit::raise_to(view, reraise_to),
@@ -547,6 +598,8 @@ impl MyBot {
                 self.prior_aggression,
             ),
             fold_rate: blend(s.folded_to_bet, s.faced_bet, self.prior_fold_rate),
+            reraise_rate: blend(s.reraised, s.faced_one_raise, self.prior_reraise_rate),
+            fold_to_4bet: blend(s.folded_to_4bet, s.faced_4bet, self.prior_fold_to_4bet),
         }
     }
 }
@@ -576,6 +629,38 @@ impl Bot for MyBot {
             });
             if raised {
                 stats.raised_preflop += 1;
+            }
+        }
+
+        // Before the flop: who re-raised a single raise, out of the times they faced one.
+        let mut raises = 0;
+        let mut reraiser = None; // who made the second raise
+        for action in log.actions.iter().filter(|a| a.street == Street::Preflop) {
+            let reraise = matches!(action.action, Action::Raise { .. });
+            if raises == 3 && Some(action.seat) == reraiser {
+                if let Some(player) = log.seats.iter().find(|s| s.seat == action.seat) {
+                    let stats = self.opponents.entry(player.name.clone()).or_default();
+                    stats.faced_4bet += 1;
+                    if action.action == Action::Fold {
+                        stats.folded_to_4bet += 1;
+                    }
+                }
+                reraiser = None;
+            }
+            if reraise && raises == 1 {
+                reraiser = Some(action.seat);
+            }
+            if raises == 1 && Some(action.seat) != self.seat {
+                if let Some(player) = log.seats.iter().find(|s| s.seat == action.seat) {
+                    let stats = self.opponents.entry(player.name.clone()).or_default();
+                    stats.faced_one_raise += 1;
+                    if reraise {
+                        stats.reraised += 1;
+                    }
+                }
+            }
+            if reraise {
+                raises += 1;
             }
         }
 
@@ -683,6 +768,34 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), BB_DEFEND.len());
+    }
+
+    #[test]
+    fn re_raise_reads_need_data_to_cross_their_lines() {
+        let mut bot = MyBot::new(1);
+        let unknown = bot.read("NOBODY");
+        assert!(unknown.reraise_rate < bot.light_reraiser_above);
+        assert!(unknown.fold_to_4bet < bot.bluff_4bet_above);
+
+        // Re-raised 23 of 100 single raises and folded 8 of 10 raises over that, like
+        // CFR-7: a light re-raiser who can be raised again light.
+        bot.opponents.insert(
+            "LIGHT".into(),
+            OpponentStats {
+                faced_one_raise: 100,
+                reraised: 23,
+                faced_4bet: 10,
+                folded_to_4bet: 8,
+                ..Default::default()
+            },
+        );
+        let light = bot.read("LIGHT");
+        assert!(light.reraise_rate > bot.light_reraiser_above);
+        // 10 raises isn't enough on its own: (8 + 0.5 × 20) / 30 = 0.6.
+        assert!(light.fold_to_4bet < bot.bluff_4bet_above);
+        bot.opponents.get_mut("LIGHT").unwrap().faced_4bet = 40;
+        bot.opponents.get_mut("LIGHT").unwrap().folded_to_4bet = 32;
+        assert!(bot.read("LIGHT").fold_to_4bet > bot.bluff_4bet_above);
     }
 
     #[test]

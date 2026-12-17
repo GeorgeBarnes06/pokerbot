@@ -86,36 +86,44 @@ MY-BOT against the field, `configs/my_bot.json` (MONTE sits out) and
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| CFR-7 | +37.8 | 5.6 | −19.9 | +120.4 | 2.2 |
-| MY-BOT | +36.4 | 5.5 | −13.2 | +126.6 | 2.0 |
-| TILT | −3.8 | 3.0 | −21.9 | +97.7 | 4.4 |
-| BAYES | −6.5 | 1.8 | −22.0 | +45.3 | 4.5 |
-| FOLDBOT | −7.4 | 1.8 | −22.9 | +34.9 | 4.6 |
-| RIVERRAT | −10.4 | 3.1 | −42.8 | +47.1 | 4.9 |
-| NASH | −17.0 | 1.6 | −40.0 | +19.6 | 5.9 |
-| GTO-LITE | −29.1 | 2.3 | −53.5 | +67.7 | 7.4 |
+| MY-BOT | +44.3 | 5.5 | −16.3 | +118.6 | 2.0 |
+| CFR-7 | +24.3 | 6.7 | −40.9 | +133.6 | 3.2 |
+| TILT | −2.5 | 3.2 | −26.8 | +78.0 | 4.3 |
+| BAYES | −5.5 | 1.8 | −21.3 | +40.3 | 4.3 |
+| RIVERRAT | −6.5 | 3.6 | −44.5 | +47.1 | 4.8 |
+| FOLDBOT | −7.7 | 1.4 | −23.6 | +41.5 | 4.4 |
+| NASH | −16.1 | 2.2 | −38.2 | +54.3 | 5.8 |
+| GTO-LITE | −30.4 | 1.7 | −52.2 | +7.0 | 7.3 |
 
 | Bot | Average BB/100 | ± error | Worst run | Best run | Average place |
 |---|---|---|---|---|---|
-| MY-BOT | +43.0 | 5.1 | −13.1 | +128.9 | 1.8 |
-| CFR-7 | +42.4 | 6.0 | −16.7 | +141.7 | 2.2 |
-| RIVERRAT | −3.2 | 4.3 | −41.2 | +91.3 | 4.6 |
-| TILT | −5.9 | 2.2 | −24.2 | +51.1 | 4.3 |
-| BAYES | −9.8 | 1.9 | −28.0 | +48.4 | 4.6 |
-| MONTE | −18.0 | 2.1 | −44.4 | +22.1 | 5.6 |
-| NASH | −19.6 | 2.0 | −41.0 | +22.1 | 5.8 |
-| GTO-LITE | −28.9 | 2.5 | −49.3 | +31.9 | 7.1 |
+| MY-BOT | +50.5 | 5.3 | −12.2 | +111.4 | 1.9 |
+| CFR-7 | +36.8 | 5.9 | −42.2 | +112.9 | 2.5 |
+| RIVERRAT | −3.1 | 3.8 | −43.9 | +58.4 | 4.5 |
+| TILT | −4.8 | 2.2 | −25.4 | +42.1 | 3.9 |
+| BAYES | −11.9 | 1.8 | −31.0 | +34.5 | 4.9 |
+| MONTE | −16.9 | 2.9 | −44.7 | +76.7 | 5.7 |
+| NASH | −21.4 | 1.7 | −45.8 | +7.3 | 5.8 |
+| GTO-LITE | −29.2 | 2.2 | −54.9 | +24.3 | 6.9 |
 
-CFR-7 and MY-BOT are level: the gap between them is far inside the error at both
-tables, and MY-BOT finishes ahead of CFR-7 in 26 and 29 of the 50 runs. Head to head
-CFR-7 takes +3.8 BB/100 from MY-BOT at one table and MY-BOT takes +1.8 at the other. MY-BOT still beats every other bot. Heads-up
+MY-BOT is first at both tables again, ahead of CFR-7 by 20.0 and 13.7 BB/100, and
+takes +4.9 and +7.9 BB/100 from it head to head. It finishes ahead of CFR-7 in 30 and 29
+of the 50 runs, so CFR-7 still wins plenty of single runs. The gain came from one
+read: CFR-7 re-raises about 23% of single raises before the flop (every other bot about
+3%) but folds about 80% of the time when raised again, so MY-BOT now raises again with
+every hand it opens from late position. Before that read the two were level (+36.4 and
++43.0 against CFR-7's +37.8 and +42.4); on 50 other seeds the read was worth +2.8 and
++4.1 BB/100 to MY-BOT and cost CFR-7 5.0 and 4.5. Playing the trained strategy
+heads-up made MY-BOT worse (+27.1 and +38.1, with or without adjusting it to its reads), so
+it keeps its own play. MY-BOT still beats every other bot. Heads-up
 (`configs/duel.json`), CFR-7 beats MONTE by +35.3 ± 1.6, ahead in all 50 runs (before
 training, MONTE edged it by +4.5). Against `check_call` heads-up, every bot wins.
 
 How the field got here: once MY-BOT was done the other models were made harder
 (RIVERRAT's calls and value raises, big blind defence for NASH, GTO-LITE and BAYES),
 which first cut MY-BOT's lead from about +70 to about +60 BB/100 and then, as RIVERRAT
-fed it chips, raised it to about +75. Training CFR-7 then took MY-BOT to about +36 to +43.
+fed it chips, raised it to about +75. Training CFR-7 then took MY-BOT to about +36 to +43, and the re-raise read back up to
+about +44 to +50.
 
 ### The trained strategy
 
@@ -166,15 +174,16 @@ home page shows it as a grid per benchmark, and each match page has one for its 
 
 ## Where next
 
-The engine, runner, viewer, bots and trainer are complete; CFR-7 and MY-BOT are level
-at the top. The bigger steps, roughly in order:
+The engine, runner, viewer, bots and trainer are complete; MY-BOT is first, CFR-7
+second. The bigger steps, roughly in order:
 
 - **A better trained strategy.** CFR-7's training is done for heads-up spots. Next:
   more hand groups and bet sizes, groups judged against likely hands rather than
   random ones, and a strategy for the full table before the flop, where CFR-7 still
   plays its original way. Each needs retraining and measuring like the table above.
-- **MY-BOT against CFR-7.** For the first time MY-BOT isn't clearly first. CFR-7's
-  play is fixed, so MY-BOT could learn its habits like it learns the others'.
+- **MY-BOT against CFR-7.** The re-raise read is the first of CFR-7's habits MY-BOT
+  uses. Calling its re-raises wider instead was about even. Its postflop play (equity
+  and trained strategy) hasn't been studied yet.
 - **An even harder field.** Two rounds of fixes are done: RIVERRAT stopped overpaying
   (-24 to +16 BB/100) and raises its strong hands (to +40), NASH, GTO-LITE and BAYES
   defend their big blinds, and CFR-7 avoids raising wars. A stronger bot isn't
