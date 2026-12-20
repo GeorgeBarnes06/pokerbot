@@ -45,7 +45,9 @@
 //!   a maniac (raises more than `maniac_above` of hands, like MONTE): also re-raise
 //!   `VS_MANIAC_3BET` and call `VS_MANIAC_CALL`; against their re-raise, raise again
 //!   with QQ and AK and call with JJ, TT and AQ; after the flop, give their bets
-//!   `CALLER_RANGE` (`RAISER_RANGE` for a re-raise) instead of a strong range.
+//!   `CALLER_RANGE` instead of a strong range, but still a strong range when they raise
+//!   a bet (MONTE never does; CFR-7, which raises enough before the flop to look like a
+//!   maniac, raises bets with its best hands).
 //! - **Parameters to tune:** the hand lists; `open_size_bb` (2.5), `reraise_multiple`
 //!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66),
 //!   `big_bet_fraction` (1.0), `value_edge` (1.3), `raise_edge` (1.7), `call_margin`
@@ -55,11 +57,13 @@
 //!   above 0.2, maniac above 0.25, passive below 0.2, folder above 0.5, caller below
 //!   0.3, light re-raiser above 0.12, raised again light above 0.65).
 //! - **Expected result:** 1st at both MY-BOT tables over 50 seeds.
-//!   `configs/my_bot.json` (MONTE sitting out): +44.3 BB/100 ± 5.5 (CFR-7 +24.3).
-//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +50.5 ± 5.3 (CFR-7
-//!   +36.8). Ahead of CFR-7 in 59 of the 100 runs; head to head it takes +4.9 and +7.9
+//!   `configs/my_bot.json` (MONTE sitting out): +49.1 BB/100 ± 5.5 (CFR-7 +32.7).
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +49.5 ± 5.4 (CFR-7
+//!   +37.7). Ahead of CFR-7 in 56 of the 100 runs; head to head it takes +1.5 and +7.3
 //!   BB/100 from it, and it beats every other bot. Raising CFR-7's light re-raises
 //!   again took it from level (+36.4 and +43.0; on 50 other seeds +2.8 and +4.1);
+//!   a strong range for any raise of its bet after the flop, maniac or not, added +4.8
+//!   and +8.0 at its own table (two sets of 50 seeds) and nothing at MONTE's;
 //!   calling them wider instead was about even, and playing the trained strategy
 //!   heads-up did worse (+27.1 and +38.1, with or without shifting it by the reads). Before the field's fixes: +69.4 and
 //!   +75.3; after the first round +58.6 and +64.9; RIVERRAT's raises then gave it more
@@ -518,10 +522,9 @@ impl MyBot {
         let maniac = self
             .last_raiser(view)
             .is_some_and(|name| self.read(name).raise_rate > self.maniac_above);
+        // A raise over a bet after the flop means strength even from a maniac: MONTE
+        // never raises a bet, and CFR-7's trained raises come from its best hands.
         if kit::raises_this_street(view) >= 2 {
-            if maniac {
-                return ("raiser's range (maniac re-raised)", Some(RAISER_RANGE));
-            }
             return ("strong range (re-raised)", Some(STRONG_RANGE));
         }
         if maniac {
