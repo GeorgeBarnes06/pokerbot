@@ -47,7 +47,9 @@
 //!   with QQ and AK and call with JJ, TT and AQ; after the flop, give their bets
 //!   `CALLER_RANGE` instead of a strong range, but still a strong range when they raise
 //!   a bet (MONTE never does; CFR-7, which raises enough before the flop to look like a
-//!   maniac, raises bets with its best hands).
+//!   maniac, raises bets with its best hands). Heads-up, when its own bet is raised, it
+//!   plays against the best `raised_top_share` (30%) of hands on this board instead of
+//!   any list of starting hands.
 //! - **Parameters to tune:** the hand lists; `open_size_bb` (2.5), `reraise_multiple`
 //!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66),
 //!   `big_bet_fraction` (1.0), `value_edge` (1.3), `raise_edge` (1.7), `call_margin`
@@ -57,13 +59,15 @@
 //!   above 0.2, maniac above 0.25, passive below 0.2, folder above 0.5, caller below
 //!   0.3, light re-raiser above 0.12, raised again light above 0.65).
 //! - **Expected result:** 1st at both MY-BOT tables over 50 seeds.
-//!   `configs/my_bot.json` (MONTE sitting out): +49.1 BB/100 ± 5.5 (CFR-7 +32.7).
-//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +49.5 ± 5.4 (CFR-7
-//!   +37.7). Ahead of CFR-7 in 56 of the 100 runs; head to head it takes +1.5 and +7.3
+//!   `configs/my_bot.json` (MONTE sitting out): +52.8 BB/100 ± 4.9 (CFR-7 +28.0).
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +55.6 ± 5.8 (CFR-7
+//!   +28.5). Ahead of CFR-7 in 63 of the 100 runs; head to head it takes +7.4 and +11.8
 //!   BB/100 from it, and it beats every other bot. Raising CFR-7's light re-raises
 //!   again took it from level (+36.4 and +43.0; on 50 other seeds +2.8 and +4.1);
 //!   a strong range for any raise of its bet after the flop, maniac or not, added +4.8
-//!   and +8.0 at its own table (two sets of 50 seeds) and nothing at MONTE's;
+//!   and +8.0 at its own table (two sets of 50 seeds) and nothing at MONTE's; the
+//!   board-based range for raised bets added +4.1 on average over four tables (the
+//!   best 15% of hands instead of 30%: +2.5);
 //!   calling them wider instead was about even, and playing the trained strategy
 //!   heads-up did worse (+27.1 and +38.1, with or without shifting it by the reads). Before the field's fixes: +69.4 and
 //!   +75.3; after the first round +58.6 and +64.9; RIVERRAT's raises then gave it more
@@ -81,10 +85,14 @@
 
 use std::collections::HashMap;
 
+use engine::card::Card;
+use engine::deck::Deck;
+use engine::evaluator::evaluate_best;
 use engine::log::HandLog;
 use engine::state::{Action, PlayerStatus, Street};
 use engine::view::PlayerView;
 use rand::rngs::StdRng;
+use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 
 use crate::{kit, Bot};
@@ -270,6 +278,7 @@ pub struct MyBot {
     caller_below: f64,         // fold rate below which it never bluffs and bets bigger
     prior_reraise_rate: f64,   // assumed re-raise rate with no data
     light_reraiser_above: f64, // re-raise rate above which re-raises are often light
+    raised_top_share: f64,     // heads-up, its bet raised: the raiser's share of the best hands
     prior_fold_to_4bet: f64,   // assumed fold rate to a raise over a re-raise
     bluff_4bet_above: f64,     // fold-to-4bet rate above which it raises light re-raisers light
 }
@@ -301,6 +310,7 @@ impl MyBot {
             caller_below: 0.3,
             prior_reraise_rate: 0.04,
             light_reraiser_above: 0.12,
+            raised_top_share: 0.3,
             prior_fold_to_4bet: 0.5,
             bluff_4bet_above: 0.65,
             seat: None,
@@ -437,12 +447,20 @@ impl MyBot {
     /// or fold on that, with the bluffs and bet size adjusted to the main opponent.
     fn postflop(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
         let players = kit::players_in_hand(view);
-        let (range_name, range) = self.likely_range(view);
-        let equity = match range {
-            Some(hands) => {
-                kit::equity_vs_range(view, players - 1, hands, self.samples, &mut self.rng)
+        let (mut range_name, range) = self.likely_range(view);
+        // Heads-up, its bet raised: the raiser holds one of the best hands on this board
+        // (CFR-7 raises with sets and better, which no list of starting hands captures).
+        let raised = players == 2 && view.to_call > 0 && kit::raises_this_street(view) >= 2;
+        let equity = if raised && self.raised_top_share > 0.0 {
+            range_name = "the best hands on this board (raised)";
+            equity_vs_top(view, self.raised_top_share, self.samples, &mut self.rng)
+        } else {
+            match range {
+                Some(hands) => {
+                    kit::equity_vs_range(view, players - 1, hands, self.samples, &mut self.rng)
+                }
+                None => kit::equity_vs_random(view, players - 1, self.samples, &mut self.rng),
             }
-            None => kit::equity_vs_random(view, players - 1, self.samples, &mut self.rng),
         };
         // Equity compared with a fair share: 1.0 means exactly its share of the pot.
         let edge = equity * players as f64;
@@ -607,6 +625,48 @@ impl MyBot {
     }
 }
 
+/// Equity heads-up against an opponent holding one of the best `share` of hands on this
+/// board (ranked by what they make now), by `samples` random run-outs.
+fn equity_vs_top(view: &PlayerView, share: f64, samples: u32, rng: &mut StdRng) -> f64 {
+    let known: Vec<Card> = view.hole_cards.iter().chain(&view.board).copied().collect();
+    let deck: Vec<Card> = Deck::new()
+        .cards
+        .into_iter()
+        .filter(|c| !known.contains(c))
+        .collect();
+    let mut combos: Vec<([Card; 2], _)> = Vec::new();
+    for (i, &a) in deck.iter().enumerate() {
+        for &b in &deck[i + 1..] {
+            let cards: Vec<Card> = [a, b].iter().chain(&view.board).copied().collect();
+            combos.push(([a, b], evaluate_best(&cards)));
+        }
+    }
+    combos.sort_by_key(|c| std::cmp::Reverse(c.1));
+    let keep = ((combos.len() as f64 * share).ceil() as usize).clamp(1, combos.len());
+    let top = &combos[..keep];
+
+    let needed = 5 - view.board.len();
+    let mut won = 0.0;
+    for _ in 0..samples {
+        let (theirs, _) = top.choose(rng).expect("at least one hand");
+        let mut rest: Vec<Card> = deck
+            .iter()
+            .filter(|c| !theirs.contains(c))
+            .copied()
+            .collect();
+        let (more, _) = rest.partial_shuffle(rng, needed);
+        let board: Vec<Card> = view.board.iter().chain(more.iter()).copied().collect();
+        let mine: Vec<Card> = view.hole_cards.iter().chain(&board).copied().collect();
+        let them: Vec<Card> = theirs.iter().chain(&board).copied().collect();
+        won += match evaluate_best(&mine).cmp(&evaluate_best(&them)) {
+            std::cmp::Ordering::Greater => 1.0,
+            std::cmp::Ordering::Equal => 0.5,
+            std::cmp::Ordering::Less => 0.0,
+        };
+    }
+    won / samples as f64
+}
+
 impl Bot for MyBot {
     fn decide(&mut self, view: &PlayerView, notes: &mut Vec<String>) -> Action {
         self.seat = Some(view.seat);
@@ -706,6 +766,47 @@ impl Bot for MyBot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn view_with(hole: &str, board: &str) -> PlayerView {
+        use engine::state::{Blinds, GameState, Player};
+        let players = (0..2)
+            .map(|seat| Player::new(seat, format!("P{seat}"), 1000))
+            .collect();
+        let blinds = Blinds {
+            small: 5,
+            big: 10,
+            ante: 0,
+        };
+        let mut state = GameState::new(players, 0, blinds);
+        state.start_hand(1);
+        let mut view = state.current_view(&[]).unwrap();
+        let parse = |text: &str| -> Vec<Card> {
+            text.split_whitespace()
+                .map(|c| c.parse().unwrap())
+                .collect()
+        };
+        let hole = parse(hole);
+        view.hole_cards = [hole[0], hole[1]];
+        view.board = parse(board);
+        view
+    }
+
+    #[test]
+    fn the_best_hands_on_the_board_beat_top_pair() {
+        let mut rng = StdRng::seed_from_u64(1);
+        // River, top pair top kicker: well ahead of a random hand, less so of the best
+        // 30% (many of them weaker aces), behind the best 10% (two pair and up).
+        let top_pair = view_with("Ah Kd", "As 9c 6d 3h 2c");
+        let any = kit::equity_vs_random(&top_pair, 1, 2_000, &mut rng);
+        let top_30 = equity_vs_top(&top_pair, 0.3, 2_000, &mut rng);
+        let top_10 = equity_vs_top(&top_pair, 0.1, 2_000, &mut rng);
+        assert!(any > 0.85, "against any: {any}");
+        assert!(top_30 < any - 0.1, "against the best 30%: {top_30}");
+        assert!(top_10 < 0.5, "against the best 10%: {top_10}");
+        // The nut straight on that board beats nearly all of them.
+        let nuts = view_with("5h 4d", "As 9c 6d 3h 2c");
+        assert!(equity_vs_top(&nuts, 0.3, 2_000, &mut rng) > 0.95);
+    }
 
     #[test]
     fn ranges_widen_with_position() {
