@@ -49,7 +49,8 @@
 //!   a bet (MONTE never does; CFR-7, which raises enough before the flop to look like a
 //!   maniac, raises bets with its best hands). Heads-up, when its own bet is raised, it
 //!   plays against the best `raised_top_share` (30%) of hands on this board instead of
-//!   any list of starting hands.
+//!   any list of starting hands; on the river the best `river_raised_top_share` (15%)
+//!   for a raise and `river_bet_top_share` (40%) for a bet.
 //! - **Parameters to tune:** the hand lists; `open_size_bb` (2.5), `reraise_multiple`
 //!   (3), `bluff_3bet_rate` (0.5); `samples` (300), `bet_fraction` (0.66),
 //!   `big_bet_fraction` (1.0), `value_edge` (1.3), `raise_edge` (1.7), `call_margin`
@@ -59,15 +60,17 @@
 //!   above 0.2, maniac above 0.25, passive below 0.2, folder above 0.5, caller below
 //!   0.3, light re-raiser above 0.12, raised again light above 0.65).
 //! - **Expected result:** 1st at both MY-BOT tables over 50 seeds.
-//!   `configs/my_bot.json` (MONTE sitting out): +52.8 BB/100 ± 4.9 (CFR-7 +28.0).
-//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +55.6 ± 5.8 (CFR-7
-//!   +28.5). Ahead of CFR-7 in 63 of the 100 runs; head to head it takes +7.4 and +11.8
+//!   `configs/my_bot.json` (MONTE sitting out): +56.5 BB/100 ± 5.5 (CFR-7 +24.0).
+//!   `configs/my_bot_vs_monte.json` (MONTE in FOLDBOT's seat): +59.9 ± 4.8 (CFR-7
+//!   +30.2). Ahead of CFR-7 in 69 of the 100 runs; head to head it takes +11.5 and +13.1
 //!   BB/100 from it, and it beats every other bot. Raising CFR-7's light re-raises
 //!   again took it from level (+36.4 and +43.0; on 50 other seeds +2.8 and +4.1);
 //!   a strong range for any raise of its bet after the flop, maniac or not, added +4.8
 //!   and +8.0 at its own table (two sets of 50 seeds) and nothing at MONTE's; the
 //!   board-based range for raised bets added +4.1 on average over four tables (the
-//!   best 15% of hands instead of 30%: +2.5);
+//!   best 15% of hands instead of 30%: +2.5); the river ranges (best 15% for a
+//!   raise, 40% for a bet) added +6.3 on average over four tables, gaining at each
+//!   (either alone gained at one table and lost at the other);
 //!   calling them wider instead was about even, and playing the trained strategy
 //!   heads-up did worse (+27.1 and +38.1, with or without shifting it by the reads). Before the field's fixes: +69.4 and
 //!   +75.3; after the first round +58.6 and +64.9; RIVERRAT's raises then gave it more
@@ -265,22 +268,24 @@ pub struct MyBot {
     cbet_bluff_rate: f64,  // how often a missed preflop raiser bets the flop heads-up
 
     // Reads
-    prior_hands: f64,          // how many pretend hands each prior is worth
-    prior_raise_rate: f64,     // assumed preflop raise rate with no data
-    prior_aggression: f64,     // assumed postflop aggression with no data
-    prior_fold_rate: f64,      // assumed fold-to-bet rate with no data
-    tight_raiser_below: f64,   // raise rate below which a raise means a strong hand
-    loose_raiser_above: f64,   // raise rate above which raises are often light
-    maniac_above: f64,         // raise rate above which raises are mostly light
-    bb_defend_max_bb: f64,     // the big blind defends BB_DEFEND against raises up to this
-    passive_below: f64,        // aggression below which a bet means a strong hand
-    folder_above: f64,         // fold rate above which it bluffs them
-    caller_below: f64,         // fold rate below which it never bluffs and bets bigger
-    prior_reraise_rate: f64,   // assumed re-raise rate with no data
-    light_reraiser_above: f64, // re-raise rate above which re-raises are often light
-    raised_top_share: f64,     // heads-up, its bet raised: the raiser's share of the best hands
-    prior_fold_to_4bet: f64,   // assumed fold rate to a raise over a re-raise
-    bluff_4bet_above: f64,     // fold-to-4bet rate above which it raises light re-raisers light
+    prior_hands: f64,            // how many pretend hands each prior is worth
+    prior_raise_rate: f64,       // assumed preflop raise rate with no data
+    prior_aggression: f64,       // assumed postflop aggression with no data
+    prior_fold_rate: f64,        // assumed fold-to-bet rate with no data
+    tight_raiser_below: f64,     // raise rate below which a raise means a strong hand
+    loose_raiser_above: f64,     // raise rate above which raises are often light
+    maniac_above: f64,           // raise rate above which raises are mostly light
+    bb_defend_max_bb: f64,       // the big blind defends BB_DEFEND against raises up to this
+    passive_below: f64,          // aggression below which a bet means a strong hand
+    folder_above: f64,           // fold rate above which it bluffs them
+    caller_below: f64,           // fold rate below which it never bluffs and bets bigger
+    prior_reraise_rate: f64,     // assumed re-raise rate with no data
+    light_reraiser_above: f64,   // re-raise rate above which re-raises are often light
+    raised_top_share: f64,       // heads-up, its bet raised: the raiser's share of the best hands
+    river_raised_top_share: f64, // ...on the river
+    river_bet_top_share: f64,    // heads-up, facing a river bet: the bettor's share
+    prior_fold_to_4bet: f64,     // assumed fold rate to a raise over a re-raise
+    bluff_4bet_above: f64,       // fold-to-4bet rate above which it raises light re-raisers light
 }
 
 impl MyBot {
@@ -311,6 +316,8 @@ impl MyBot {
             prior_reraise_rate: 0.04,
             light_reraiser_above: 0.12,
             raised_top_share: 0.3,
+            river_raised_top_share: 0.15,
+            river_bet_top_share: 0.4,
             prior_fold_to_4bet: 0.5,
             bluff_4bet_above: 0.65,
             seat: None,
@@ -450,10 +457,24 @@ impl MyBot {
         let (mut range_name, range) = self.likely_range(view);
         // Heads-up, its bet raised: the raiser holds one of the best hands on this board
         // (CFR-7 raises with sets and better, which no list of starting hands captures).
-        let raised = players == 2 && view.to_call > 0 && kit::raises_this_street(view) >= 2;
-        let equity = if raised && self.raised_top_share > 0.0 {
-            range_name = "the best hands on this board (raised)";
-            equity_vs_top(view, self.raised_top_share, self.samples, &mut self.rng)
+        // On the river a bet means a made hand too: the best hands on this board, fewer of
+        // them for a raise.
+        let heads_up_bet = players == 2 && view.to_call > 0;
+        let raised = heads_up_bet && kit::raises_this_street(view) >= 2;
+        let river = view.street == Street::River;
+        let share = match (raised, river) {
+            (true, true) => self.river_raised_top_share,
+            (true, false) => self.raised_top_share,
+            (false, true) if heads_up_bet => self.river_bet_top_share,
+            _ => 0.0,
+        };
+        let equity = if share > 0.0 {
+            range_name = if raised {
+                "the best hands on this board (raised)"
+            } else {
+                "the best hands on this board (river bet)"
+            };
+            equity_vs_top(view, share, self.samples, &mut self.rng)
         } else {
             match range {
                 Some(hands) => {
